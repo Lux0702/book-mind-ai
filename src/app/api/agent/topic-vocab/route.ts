@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
         topicTitle: topicTitle || "Chủ đề từ vựng",
         targetLanguage: targetLanguage || "English",
         vocabulary,
+        targetCount: targetCount ? Number(targetCount) : undefined,
         apiKey,
         masterApiKey,
         model,

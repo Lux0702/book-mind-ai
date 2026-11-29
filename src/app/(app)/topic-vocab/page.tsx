@@ -1264,94 +1264,10 @@ export default function TopicVocabStudioPage() {
       s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const questions: UnifiedTopicTestQuestion[] = [];
+    const usedWords = new Set<string>();
 
-    // Nếu đã có bộ câu hỏi ngữ cảnh mới do AI tạo -> trộn vào bài test tổng hợp
-    if (cachedPractice) {
-      // 1. Các câu ghép nghĩa từ bộ từ
-      (cachedPractice.matchingPairs || []).slice(0, 4).forEach((mp, idx) => {
-        questions.push({
-          id: `u-match-${idx + 1}`,
-          skillType: "matching",
-          skillLabel: "Ghép Nghĩa Từ Vựng",
-          promptTitle: `Chọn nghĩa tiếng Việt chính xác của từ "${mp.word}":`,
-          ipaHint: mp.ipa,
-          synonymHint: mp.synonymOrAntonymHint,
-          audioTextToSpeak: mp.word,
-          options: pickMeaningOptions(mp.vietnameseMeaning),
-          correctAnswer: mp.vietnameseMeaning,
-          explanation: `${mp.word} (${mp.ipa}) có nghĩa là: ${mp.vietnameseMeaning}.`,
-        });
-      });
-
-      // 2. Các câu điền từ vào câu đúng nghĩa do AI tạo
-      (cachedPractice.sentenceFillExercises || [])
-        .slice(0, 5)
-        .forEach((sf, idx) => {
-          questions.push({
-            id: `u-sfill-${idx + 1}`,
-            skillType: "sentence_fill",
-            skillLabel: "Điền Từ Trong Câu Đúng Nghĩa",
-            promptTitle: sf.sentenceWithBlank,
-            subHint: `Gợi ý nghĩa câu: ${sf.vietnameseTranslation}`,
-            audioTextToSpeak: sf.fullSentenceWithAnswer,
-            fullSentenceAudio: sf.fullSentenceWithAnswer,
-            options:
-              sf.options && sf.options.length >= 2
-                ? sf.options
-                : pickWordOptions(sf.answer),
-            correctAnswer: sf.answer,
-            explanation: `${sf.explanation} — Câu hoàn chỉnh: "${sf.fullSentenceWithAnswer}"`,
-          });
-        });
-
-      // 3. Các câu nghe giọng đọc chuẩn do AI tạo (ẩn phiên âm trước khi trả lời, cấp nút nghe tối đa 2 lần)
-      (cachedPractice.listeningExercises || [])
-        .slice(0, 4)
-        .forEach((ls, idx) => {
-          const spoken = ls.spokenSentence || ls.word;
-          questions.push({
-            id: `u-listen-${idx + 1}`,
-            skillType: "listening",
-            skillLabel: "Nghe Giọng Chuẩn & Chọn Từ",
-            promptTitle: `Nghe phát âm chuẩn và chọn từ xuất hiện ở chỗ trống: "${ls.sentenceWithBlank}"`,
-            subHint:
-              "🎧 Bấm nút Nghe bên dưới (tối đa 2 lần) để nghe giọng chuẩn và chọn từ còn thiếu.",
-            audioTextToSpeak: spoken,
-            fullSentenceAudio: spoken,
-            options:
-              ls.options && ls.options.length >= 2
-                ? ls.options
-                : pickWordOptions(ls.word),
-            correctAnswer: ls.word,
-            explanation: `Từ được phát âm trong câu là "${ls.word}" (${ls.ipa}: ${ls.vietnameseTranslation}) — Câu đầy đủ: "${spoken}"`,
-          });
-        });
-
-      // 4. Các câu tự gõ từ (Điền từ theo nghĩa + đồng/trái nghĩa)
-      (cachedPractice.wordFillExercises || [])
-        .slice(0, 3)
-        .forEach((wf, idx) => {
-          questions.push({
-            id: `u-wfill-${idx + 1}`,
-            skillType: "word_fill",
-            skillLabel: "Tự Gõ Từ Vựng (Kèm Đồng/Trái Nghĩa)",
-            promptTitle: `Gõ từ/cụm từ (${selectedLanguage}) có nghĩa: "${wf.vietnamesePrompt}"`,
-            subHint: `Từ loại: ${wf.partOfSpeech} • Gợi ý chữ đầu: "${wf.answer[0]}..." (${wf.answer.length} ký tự)`,
-            ipaHint: wf.ipaHint,
-            synonymHint: wf.synonymHint,
-            antonymHint: wf.antonymHint,
-            audioTextToSpeak: wf.answer,
-            fullSentenceAudio: wf.exampleSentence,
-            correctAnswer: wf.answer,
-            explanation: `Đáp án chuẩn: "${wf.answer}" (${wf.ipaHint}). Ví dụ: "${wf.exampleSentence}"`,
-          });
-        });
-
-      return questions.slice(0, desiredCount);
-    }
-
-    // Mặc định: Tạo bài Test Tổng Hợp theo đúng số câu người dùng chọn (hoặc Tất cả từ đang chọn)
-    pool.slice(0, desiredCount).forEach((v, idx) => {
+    // Helper tạo 1 câu hỏi chuẩn từ 1 mục từ vựng theo 4 kỹ năng xoay vòng
+    const pushStandardQuestionForItem = (v: VocabularyItem, idx: number) => {
       const mod = idx % 4;
       const fullSent =
         v.quoteFromBook && v.quoteFromBook.length > 3
@@ -1363,9 +1279,8 @@ export default function TopicVocabStudioPage() {
         : `${fullSent} (Điền từ: _____)`;
 
       if (mod === 0) {
-        // Dạng 1: Ghép nghĩa
         questions.push({
-          id: `q-match-${idx + 1}`,
+          id: `q-match-${idx + 1}-${v.id}`,
           skillType: "matching",
           skillLabel: "Ghép Nghĩa Từ Vựng",
           promptTitle: `Từ vựng "${v.word}" có nghĩa tiếng Việt là gì?`,
@@ -1379,13 +1294,12 @@ export default function TopicVocabStudioPage() {
           explanation: `"${v.word}" (${v.ipa}) nghĩa là "${v.vietnameseMeaning}". Ví dụ: "${fullSent}"`,
         });
       } else if (mod === 1) {
-        // Dạng 2: Điền từ vào câu đúng nghĩa (không hiện phiên âm của đáp án trước khi chọn)
         const safeQuoteHint =
           v.quoteTranslation && !reg.test(v.quoteTranslation)
             ? ` — ${v.quoteTranslation}`
             : "";
         questions.push({
-          id: `q-sfill-${idx + 1}`,
+          id: `q-sfill-${idx + 1}-${v.id}`,
           skillType: "sentence_fill",
           skillLabel: "Điền Từ Trong Câu Đúng Nghĩa",
           promptTitle: blanked,
@@ -1397,11 +1311,10 @@ export default function TopicVocabStudioPage() {
           explanation: `Từ phù hợp nhất với ngữ cảnh câu là "${v.word}" (${v.ipa}: ${v.vietnameseMeaning}). Câu đầy đủ: "${fullSent}"`,
         });
       } else if (mod === 2) {
-        // Dạng 3: Nghe giọng đọc chuẩn & chọn/điền từ (ẩn phiên âm, phát voice tối đa 2 lần)
         const hasExactBlank = reg.test(fullSent);
         const listenSpokenText = hasExactBlank ? fullSent : v.word;
         questions.push({
-          id: `q-listen-${idx + 1}`,
+          id: `q-listen-${idx + 1}-${v.id}`,
           skillType: "listening",
           skillLabel: "Nghe Giọng Chuẩn & Chọn Từ",
           promptTitle: hasExactBlank
@@ -1416,9 +1329,8 @@ export default function TopicVocabStudioPage() {
           explanation: `Từ bạn vừa nghe là "${v.word}" (${v.ipa}: ${v.vietnameseMeaning}). Câu đầy đủ: "${fullSent}"`,
         });
       } else {
-        // Dạng 4: Tự gõ từ vựng theo nghĩa + đồng nghĩa/trái nghĩa
         questions.push({
-          id: `q-wfill-${idx + 1}`,
+          id: `q-wfill-${idx + 1}-${v.id}`,
           skillType: "word_fill",
           skillLabel: "Tự Điền Từ Vựng",
           promptTitle: `Nhập từ/cụm từ (${selectedLanguage}) có nghĩa: "${v.vietnameseMeaning}"`,
@@ -1432,6 +1344,106 @@ export default function TopicVocabStudioPage() {
           explanation: `Đáp án đúng: "${v.word}" (${v.ipa}). Ví dụ: "${fullSent}"`,
         });
       }
+    };
+
+    // Nếu đã có bộ câu hỏi ngữ cảnh mới do AI tạo -> đưa toàn bộ vào bài test trước (không cắt cứng 16 câu)
+    if (cachedPractice) {
+      (cachedPractice.matchingPairs || []).forEach((mp, idx) => {
+        usedWords.add(mp.word.toLowerCase().trim());
+        questions.push({
+          id: `u-match-${idx + 1}`,
+          skillType: "matching",
+          skillLabel: "Ghép Nghĩa Từ Vựng",
+          promptTitle: `Chọn nghĩa tiếng Việt chính xác của từ "${mp.word}":`,
+          ipaHint: mp.ipa,
+          synonymHint: mp.synonymOrAntonymHint,
+          audioTextToSpeak: mp.word,
+          options: pickMeaningOptions(mp.vietnameseMeaning),
+          correctAnswer: mp.vietnameseMeaning,
+          explanation: `${mp.word} (${mp.ipa}) có nghĩa là: ${mp.vietnameseMeaning}.`,
+        });
+      });
+
+      (cachedPractice.sentenceFillExercises || []).forEach((sf, idx) => {
+        usedWords.add(sf.answer.toLowerCase().trim());
+        questions.push({
+          id: `u-sfill-${idx + 1}`,
+          skillType: "sentence_fill",
+          skillLabel: "Điền Từ Trong Câu Đúng Nghĩa",
+          promptTitle: sf.sentenceWithBlank,
+          subHint: `Gợi ý nghĩa câu: ${sf.vietnameseTranslation}`,
+          audioTextToSpeak: sf.fullSentenceWithAnswer,
+          fullSentenceAudio: sf.fullSentenceWithAnswer,
+          options:
+            sf.options && sf.options.length >= 2
+              ? sf.options
+              : pickWordOptions(sf.answer),
+          correctAnswer: sf.answer,
+          explanation: `${sf.explanation} — Câu hoàn chỉnh: "${sf.fullSentenceWithAnswer}"`,
+        });
+      });
+
+      (cachedPractice.listeningExercises || []).forEach((ls, idx) => {
+        usedWords.add(ls.word.toLowerCase().trim());
+        const spoken = ls.spokenSentence || ls.word;
+        questions.push({
+          id: `u-listen-${idx + 1}`,
+          skillType: "listening",
+          skillLabel: "Nghe Giọng Chuẩn & Chọn Từ",
+          promptTitle: `Nghe phát âm chuẩn và chọn từ xuất hiện ở chỗ trống: "${ls.sentenceWithBlank}"`,
+          subHint:
+            "🎧 Bấm nút Nghe bên dưới (tối đa 2 lần) để nghe giọng chuẩn và chọn từ còn thiếu.",
+          audioTextToSpeak: spoken,
+          fullSentenceAudio: spoken,
+          options:
+            ls.options && ls.options.length >= 2
+              ? ls.options
+              : pickWordOptions(ls.word),
+          correctAnswer: ls.word,
+          explanation: `Từ được phát âm trong câu là "${ls.word}" (${ls.ipa}: ${ls.vietnameseTranslation}) — Câu đầy đủ: "${spoken}"`,
+        });
+      });
+
+      (cachedPractice.wordFillExercises || []).forEach((wf, idx) => {
+        usedWords.add(wf.answer.toLowerCase().trim());
+        questions.push({
+          id: `u-wfill-${idx + 1}`,
+          skillType: "word_fill",
+          skillLabel: "Tự Gõ Từ Vựng (Kèm Đồng/Trái Nghĩa)",
+          promptTitle: `Gõ từ/cụm từ (${selectedLanguage}) có nghĩa: "${wf.vietnamesePrompt}"`,
+          subHint: `Từ loại: ${wf.partOfSpeech} • Gợi ý chữ đầu: "${wf.answer[0]}..." (${wf.answer.length} ký tự)`,
+          ipaHint: wf.ipaHint,
+          synonymHint: wf.synonymHint,
+          antonymHint: wf.antonymHint,
+          audioTextToSpeak: wf.answer,
+          fullSentenceAudio: wf.exampleSentence,
+          correctAnswer: wf.answer,
+          explanation: `Đáp án chuẩn: "${wf.answer}" (${wf.ipaHint}). Ví dụ: "${wf.exampleSentence}"`,
+        });
+      });
+
+      // Nếu người học chọn số câu lớn hơn số câu AI vừa trả về (VD: chọn 3 bài = 60 câu) -> tự động bổ sung đủ số câu từ các từ chưa kiểm tra
+      if (questions.length < desiredCount) {
+        const remainingItems = pool.filter(
+          (v) => !usedWords.has(v.word.toLowerCase().trim())
+        );
+        const supplementPool =
+          remainingItems.length >= desiredCount - questions.length
+            ? remainingItems
+            : [...remainingItems, ...pool];
+        let supIdx = 0;
+        while (questions.length < desiredCount && supIdx < supplementPool.length) {
+          pushStandardQuestionForItem(supplementPool[supIdx], questions.length);
+          supIdx++;
+        }
+      }
+
+      return questions.slice(0, desiredCount);
+    }
+
+    // Mặc định: Tạo bài Test Tổng Hợp theo đúng số câu người dùng chọn (hoặc Tất cả từ đang chọn)
+    pool.slice(0, desiredCount).forEach((v, idx) => {
+      pushStandardQuestionForItem(v, idx);
     });
 
     return questions;
@@ -1826,12 +1838,17 @@ export default function TopicVocabStudioPage() {
     setIsGeneratingAiPractice(true);
     try {
       const settings = getAppSettings();
+      const desiredAiTarget =
+        testQuestionCount === "all"
+          ? Math.min(45, scopedItems.length)
+          : Math.min(45, Math.max(12, Number(testQuestionCount) || 20));
       const res = await fetchAiAgent("/api/agent/topic-vocab", {
         action: "generate_practice",
         topicTitle: `${activeDeck.title}${selectedLessonBatches.length > 0 ? ` (${selectedBatchShortLabel})` : ""
           }`,
         targetLanguage: selectedLanguage,
-        vocabulary: scopedItems.slice(0, 35),
+        vocabulary: scopedItems.slice(0, Math.max(35, desiredAiTarget)),
+        targetCount: desiredAiTarget,
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
       });

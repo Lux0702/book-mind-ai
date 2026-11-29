@@ -2981,6 +2981,7 @@ export async function generateTopicVocabPracticeWithAI(params: {
   topicTitle: string;
   targetLanguage?: string;
   vocabulary: VocabularyItem[];
+  targetCount?: number;
   apiKey?: string;
   masterApiKey?: string;
   model?: string;
@@ -2989,7 +2990,14 @@ export async function generateTopicVocabPracticeWithAI(params: {
   const modelName = params.model || "gemini-2.5-flash";
   const lang = params.targetLanguage || "English";
 
-  const sampleVocab = params.vocabulary.slice(0, 30);
+  const requestedTotal = Math.max(
+    12,
+    Math.min(45, Number(params.targetCount) || 20)
+  );
+  const sentenceFillTarget = Math.max(8, Math.round(requestedTotal * 0.55));
+  const listeningTarget = Math.max(6, Math.round(requestedTotal * 0.45));
+
+  const sampleVocab = params.vocabulary.slice(0, Math.max(30, requestedTotal));
   const vocabSummary = sampleVocab
     .map(
       (v, i) =>
@@ -2999,13 +3007,13 @@ export async function generateTopicVocabPracticeWithAI(params: {
 
   const prompt = `Bạn là Chuyên gia Khảo thí Đa Ngôn ngữ AI (Ngôn ngữ mục tiêu: ${lang}).
 Dựa trên danh sách từ vựng thuộc chủ đề "${params.topicTitle}" dưới đây, hãy biên soạn bộ câu hỏi ôn tập tương tác đa kỹ năng bằng ngôn ngữ ${lang}:
-1. sentenceFillExercises (10 câu): Bài tập Điền từ vào câu đúng nghĩa & đúng ngữ cảnh.
+1. sentenceFillExercises (${sentenceFillTarget} câu): Bài tập Điền từ vào câu đúng nghĩa & đúng ngữ cảnh.
    - Mỗi câu là một câu bằng ngôn ngữ ${lang} tự nhiên, học thuật, dùng "_____" ở đúng vị trí từ vựng cần điền.
    - Cung cấp 4 phương án (options) cùng chủ đề bằng ngôn ngữ ${lang} để người học chọn hoặc tự gõ từ.
    - fullSentenceWithAnswer là câu bằng ngôn ngữ ${lang} hoàn chỉnh sau khi điền đáp án để đọc phát âm giọng bản xứ.
    - vietnameseTranslation: Dịch nghĩa câu hoàn chỉnh sang tiếng Việt.
-   - explanation: Giải thích ngắn gọn vì sao từ đó phù hợp ngữ cảnh và cấu trúc.
-2. listeningExercises (8 câu): Bài tập Nghe giọng chuẩn và chọn/điền đúng từ vựng trong câu.
+   - explanation: Giải thích chi tiết bằng tiếng Việt vì sao từ đó phù hợp ngữ cảnh và cấu trúc.
+2. listeningExercises (${listeningTarget} câu): Bài tập Nghe giọng chuẩn và chọn/điền đúng từ vựng trong câu.
    - spokenSentence: Câu bằng ngôn ngữ ${lang} hoàn chỉnh chứa từ vựng để hệ thống phát âm thanh TTS chuẩn.
    - sentenceWithBlank: Câu đó nhưng thay từ vựng mục tiêu bằng "_____".
    - options: 4 từ vựng bằng ngôn ngữ ${lang} có cách phát âm hoặc ngữ cảnh gần nhau.
