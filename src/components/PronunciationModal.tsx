@@ -316,7 +316,7 @@ export default function PronunciationModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[999] flex items-center justify-center p-3 sm:p-5 bg-[#141413]/85 backdrop-blur-sm"
+      className="fixed inset-0 z-[999] flex h-[100dvh] items-end sm:items-center justify-center p-0 sm:p-5 bg-[#141413]/85 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           stopRecording();
@@ -325,41 +325,45 @@ export default function PronunciationModal({
         }
       }}
     >
-      <div
-        ref={modalBodyRef}
-        className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border-2 border-[#F5EFE6] bg-[#1D1C19] p-5 sm:p-6 shadow-[6px_6px_0_0_#F5EFE6] text-left animate-in fade-in zoom-in-95 duration-150"
-      >
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={() => {
-            stopRecording();
-            stopAllSpeech();
-            onClose();
-          }}
-          className="absolute top-4 right-4 rounded-xl border-2 border-[#F5EFE6] bg-[#141413] p-2 text-[#F5EFE6] hover:bg-[#FF8A8A] hover:text-[#141413] transition-colors cursor-pointer"
-          aria-label="Đóng"
-        >
-          <X className="h-4 w-4" />
-        </button>
+      <div className="relative flex flex-col w-full h-[100dvh] sm:h-auto sm:max-h-[90dvh] sm:max-w-2xl rounded-none sm:rounded-xl border-0 sm:border-2 border-[#F5EFE6] bg-[#1D1C19] sm:shadow-[6px_6px_0_0_#F5EFE6] text-left overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Pinned Header */}
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b-2 border-[#3A3832] bg-[#1D1C19] px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 sm:px-6 sm:py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] text-[#141413] shadow-[2px_2px_0_0_#F5EFE6]">
+              <Mic className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#F5EFE6] flex items-center gap-2 truncate">
+                <span className="truncate">Gia Sư AI Chấm Điểm Phát Âm</span>
+                <span className="shrink-0 rounded-full border-2 border-[#F5EFE6] bg-[#F3C969] px-2 py-0.5 text-[10px] font-black text-[#141413]">
+                  PRO
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-[#B8B2A6] truncate">
+                Đọc to từ/câu để AI phân tích khẩu hình, thanh điệu &amp; chỉ chỗ sai
+              </p>
+            </div>
+          </div>
 
-        {/* Modal Header */}
-        <div className="flex items-center gap-3 mb-4 pr-10">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] text-[#141413] shadow-[2px_2px_0_0_#F5EFE6]">
-            <Mic className="h-5 w-5" />
-          </div>
-          <div>
-            <h3 className="text-base sm:text-lg font-extrabold text-[#F5EFE6] flex items-center gap-2">
-              Gia Sư AI Chấm Điểm Phát Âm
-              <span className="rounded-full border-2 border-[#F5EFE6] bg-[#F3C969] px-2 py-0.5 text-[10px] font-black text-[#141413]">
-                PRO
-              </span>
-            </h3>
-            <p className="text-xs text-[#B8B2A6]">
-              Đọc to từ/câu để AI phân tích khẩu hình, thanh điệu, chấm % và chỉ ra sai chỗ nào
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              stopRecording();
+              stopAllSpeech();
+              onClose();
+            }}
+            className="shrink-0 rounded-xl border-2 border-[#F5EFE6] bg-[#141413] p-2 text-[#F5EFE6] hover:bg-[#FF8A8A] hover:text-[#141413] transition-colors cursor-pointer"
+            aria-label="Đóng"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
+
+        {/* Scrollable Modal Body */}
+        <div
+          ref={modalBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5"
+        >
 
         {/* Target Phrase Card (Compact) */}
         <div className="rounded-xl border-2 border-[#3A3832] bg-[#141413] p-4 space-y-2">
@@ -654,6 +658,7 @@ export default function PronunciationModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
