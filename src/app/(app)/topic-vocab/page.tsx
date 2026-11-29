@@ -894,6 +894,7 @@ export default function TopicVocabStudioPage() {
   // Mảng số thứ tự bài (1-based). Mảng rỗng [] = Toàn bộ (Tất cả bài)
   const [selectedLessonBatches, setSelectedLessonBatches] = useState<number[]>([1]);
   const [testQuestionCount, setTestQuestionCount] = useState<number | "all">("all");
+  const [testStyle, setTestStyle] = useState<"mixed" | "full_fill" | "synonyms">("mixed");
   const [isLessonPickerOpen, setIsLessonPickerOpen] = useState(false);
   const lessonPickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -1260,11 +1261,134 @@ export default function TopicVocabStudioPage() {
       return [correctMeaning, ...picked].sort((a, b) => a.localeCompare(b));
     };
 
+    const allSynonymBank = Array.from(
+      new Set([
+        ...pool.flatMap((p) => (p.synonyms || []).map((s) => s.trim()).filter(Boolean)),
+        ...allWords,
+      ])
+    );
+
+    const pickSynonymOptions = (
+      targetWord: string,
+      correctSyn: string,
+      allOwnSyns: string[]
+    ): string[] => {
+      const excluded = new Set([
+        targetWord.toLowerCase().trim(),
+        correctSyn.toLowerCase().trim(),
+        ...allOwnSyns.map((s) => s.toLowerCase().trim()),
+      ]);
+      const others = allSynonymBank.filter(
+        (cand) => !excluded.has(cand.toLowerCase().trim())
+      );
+      // Pick 3 deterministic-yet-varied distractors
+      const hashOffset = targetWord.length + correctSyn.length;
+      const rotated =
+        others.length > 0
+          ? [
+              ...others.slice(hashOffset % others.length),
+              ...others.slice(0, hashOffset % others.length),
+            ]
+          : [];
+      const picked = rotated.slice(0, 3);
+      return [correctSyn, ...picked].sort((a, b) => a.localeCompare(b));
+    };
+
     const escapeRegex = (s: string) =>
       s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const questions: UnifiedTopicTestQuestion[] = [];
     const usedWords = new Set<string>();
+
+    // Helper: Câu hỏi Full Điền Từ (gõ nguyên từ / cụm collocation theo nghĩa + câu ngữ cảnh khuyết)
+    const pushFullFillQuestionForItem = (v: VocabularyItem, idx: number) => {
+      const fullSent =
+        v.quoteFromBook && v.quoteFromBook.length > 3 ? v.quoteFromBook : "";
+      const reg = new RegExp(escapeRegex(v.word), "i");
+      const blanked =
+        fullSent && reg.test(fullSent) ? fullSent.replace(reg, "_____") : "";
+      const wordCount = v.word.trim().split(/\s+/).length;
+      const wordCountHint =
+        wordCount > 1 ? `Cụm ${wordCount} từ • ` : "";
+
+      questions.push({
+        id: `q-ffill-${idx + 1}-${v.id}`,
+        skillType: "word_fill",
+        skillLabel: "Full Điền Từ (Active Recall)",
+        promptTitle: blanked
+          ? `${blanked}`
+          : `Nhập từ/cụm từ (${selectedLanguage}) có nghĩa: "${v.vietnameseMeaning}"`,
+        subHint: `Nghĩa: "${v.vietnameseMeaning}" • ${v.partOfSpeech} • ${wordCountHint}Gợi ý đầu: "${v.word[0]}..." (${v.word.length} ký tự)`,
+        ipaHint: v.ipa,
+        synonymHint: (v.synonyms || []).slice(0, 2).join(", "),
+        antonymHint: (v.antonyms || []).slice(0, 2).join(", "),
+        audioTextToSpeak: v.word,
+        fullSentenceAudio: fullSent || v.word,
+        correctAnswer: v.word,
+        explanation: `Đáp án chuẩn: "${v.word}" (${v.ipa}) = ${v.vietnameseMeaning}.${
+          fullSent ? ` Câu hoàn chỉnh: "${fullSent}"` : ""
+        }`,
+      });
+    };
+
+    // Helper: Câu hỏi Từ Đồng Nghĩa (Synonyms)
+    const pushSynonymQuestionForItem = (v: VocabularyItem, idx: number) => {
+      const syns = (v.synonyms || []).map((s) => s.trim()).filter(Boolean);
+      const primarySyn = syns[0];
+      const fullSent =
+        v.quoteFromBook && v.quoteFromBook.length > 3 ? v.quoteFromBook : v.word;
+      if (primarySyn) {
+        questions.push({
+          id: `q-syn-${idx + 1}-${v.id}`,
+          skillType: "matching",
+          skillLabel: "Từ Đồng Nghĩa (Synonyms)",
+          promptTitle: `Chọn từ/cụm từ ĐỒNG NGHĨA (Synonym) với "${v.word}":`,
+          ipaHint: `${v.ipa} • ${v.partOfSpeech}`,
+          subHint: `Nghĩa tiếng Việt: ${v.vietnameseMeaning}`,
+          antonymHint: (v.antonyms || []).slice(0, 2).join(", "),
+          audioTextToSpeak: v.word,
+          fullSentenceAudio: fullSent,
+          options: pickSynonymOptions(v.word, primarySyn, syns),
+          correctAnswer: primarySyn,
+          explanation: `"${v.word}" (${v.ipa}: ${v.vietnameseMeaning}) đồng nghĩa với "${primarySyn}".${
+            syns.length > 1 ? ` Các từ đồng nghĩa khác: ${syns.slice(1).join(", ")}.` : ""
+          }`,
+        });
+      } else {
+        // Fallback sang ghép nghĩa nếu từ chưa có danh sách từ đồng nghĩa
+        questions.push({
+          id: `q-syn-fb-${idx + 1}-${v.id}`,
+          skillType: "matching",
+          skillLabel: "Ghép Nghĩa Từ Vựng",
+          promptTitle: `Từ vựng "${v.word}" có nghĩa tiếng Việt là gì?`,
+          ipaHint: `${v.ipa} • ${v.partOfSpeech}`,
+          audioTextToSpeak: v.word,
+          fullSentenceAudio: fullSent,
+          options: pickMeaningOptions(v.vietnameseMeaning),
+          correctAnswer: v.vietnameseMeaning,
+          explanation: `"${v.word}" (${v.ipa}) nghĩa là "${v.vietnameseMeaning}". Ví dụ: "${fullSent}"`,
+        });
+      }
+    };
+
+    // CHẾ ĐỘ 2: BÀI FULL ĐIỀN TỪ
+    if (testStyle === "full_fill") {
+      pool.slice(0, desiredCount).forEach((v, idx) => {
+        pushFullFillQuestionForItem(v, idx);
+      });
+      return questions;
+    }
+
+    // CHẾ ĐỘ 3: BÀI TỪ ĐỒNG NGHĨA (ưu tiên các từ có sẵn synonyms lên trước)
+    if (testStyle === "synonyms") {
+      const withSyns = pool.filter((v) => (v.synonyms || []).length > 0);
+      const withoutSyns = pool.filter((v) => (v.synonyms || []).length === 0);
+      const ordered = [...withSyns, ...withoutSyns];
+      ordered.slice(0, desiredCount).forEach((v, idx) => {
+        pushSynonymQuestionForItem(v, idx);
+      });
+      return questions;
+    }
 
     // Helper tạo 1 câu hỏi chuẩn từ 1 mục từ vựng theo 4 kỹ năng xoay vòng
     const pushStandardQuestionForItem = (v: VocabularyItem, idx: number) => {
@@ -1447,7 +1571,7 @@ export default function TopicVocabStudioPage() {
     });
 
     return questions;
-  }, [activeDeck, scopedItems, selectedBatchKey, selectedLessonBatches.length, testQuestionCount, aiPracticeCache, selectedLanguage]);
+  }, [activeDeck, scopedItems, selectedBatchKey, selectedLessonBatches.length, testQuestionCount, testStyle, aiPracticeCache, selectedLanguage]);
 
   // Per-question countdown timer effect:
   // Mỗi câu có thời gian đếm ngược riêng (VD: 15s / 20s / 30s).
@@ -1569,7 +1693,7 @@ export default function TopicVocabStudioPage() {
     setTestTimedOutMap({});
     setTestAudioPlayCountMap({});
     setTestTimeLeft(testDurationSeconds);
-  }, [activeDeck?.id, selectedBatchKey, testDurationSeconds]);
+  }, [activeDeck?.id, selectedBatchKey, testStyle, testDurationSeconds]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2700,14 +2824,86 @@ export default function TopicVocabStudioPage() {
                     : "• Toàn bộ"}
                 </span>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#F5EFE6]">
-                  Bài Test Tổng Hợp Từ Vựng Chủ Đề ({unifiedTestQuestions.length} câu)
+                  {testStyle === "full_fill"
+                    ? `Bài Thi Full Điền Từ (${unifiedTestQuestions.length} câu)`
+                    : testStyle === "synonyms"
+                    ? `Bài Thi Từ Đồng Nghĩa — Synonyms (${unifiedTestQuestions.length} câu)`
+                    : `Bài Test Tổng Hợp Từ Vựng Chủ Đề (${unifiedTestQuestions.length} câu)`}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#B8B2A6] max-w-lg mx-auto leading-relaxed">
-                  Gói gọn tất cả kỹ năng trong 1 bài test duy nhất:{" "}
-                  <strong className="text-[#F5EFE6]">
-                    Ghép nghĩa, Điền từ vào câu đúng nghĩa, Nghe giọng chuẩn ({voiceAccent}) &amp; Tự gõ từ vựng
-                  </strong>
+                  {testStyle === "full_fill" ? (
+                    <>
+                      Rèn phản xạ nhớ sâu 100%:{" "}
+                      <strong className="text-[#F5EFE6]">
+                        Tự gõ chính xác từ vựng &amp; cụm collocation dựa theo nghĩa và câu ngữ cảnh
+                      </strong>
+                    </>
+                  ) : testStyle === "synonyms" ? (
+                    <>
+                      Mở rộng vốn từ học thuật:{" "}
+                      <strong className="text-[#F5EFE6]">
+                        Chọn từ/cụm từ Đồng Nghĩa (Synonyms) chuẩn xác cho từng mục từ
+                      </strong>
+                    </>
+                  ) : (
+                    <>
+                      Gói gọn tất cả kỹ năng trong 1 bài test duy nhất:{" "}
+                      <strong className="text-[#F5EFE6]">
+                        Ghép nghĩa, Điền từ vào câu đúng nghĩa, Nghe giọng chuẩn ({voiceAccent}) &amp; Tự gõ từ vựng
+                      </strong>
+                    </>
+                  )}
                 </p>
+              </div>
+
+              {/* Chọn kiểu bài thi: 1. Tổng hợp / 2. Full điền từ / 3. Từ đồng nghĩa */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#A7D7A9]">
+                  Chọn kiểu bài thi
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border-2 border-[#3A3832] bg-[#141413] p-1.5">
+                  {[
+                    {
+                      id: "mixed" as const,
+                      label: "1. Test Tổng Hợp",
+                      sub: "4 kỹ năng xoay vòng",
+                    },
+                    {
+                      id: "full_fill" as const,
+                      label: "2. Full Điền Từ",
+                      sub: "100% tự gõ từ / cụm",
+                    },
+                    {
+                      id: "synonyms" as const,
+                      label: "3. Từ Đồng Nghĩa",
+                      sub: "Chọn Synonyms chuẩn",
+                    },
+                  ].map((modeOpt) => (
+                    <button
+                      key={modeOpt.id}
+                      type="button"
+                      onClick={() => setTestStyle(modeOpt.id)}
+                      className={`rounded-lg px-3 py-2 text-center transition-colors cursor-pointer ${
+                        testStyle === modeOpt.id
+                          ? "border-2 border-[#F5EFE6] bg-[#A7D7A9] text-[#141413] shadow-[2px_2px_0_0_#F5EFE6]"
+                          : "border-2 border-transparent text-[#F5EFE6] hover:border-[#3A3832]"
+                      }`}
+                    >
+                      <div className="text-xs sm:text-sm font-extrabold">
+                        {modeOpt.label}
+                      </div>
+                      <div
+                        className={`text-[10px] font-bold ${
+                          testStyle === modeOpt.id
+                            ? "text-[#141413]/80"
+                            : "text-[#B8B2A6]"
+                        }`}
+                      >
+                        {modeOpt.sub}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Chọn số lượng câu hỏi cho bài test */}

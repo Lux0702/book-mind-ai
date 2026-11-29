@@ -1374,11 +1374,13 @@ export async function generateChapterLessonWithAI(params: {
           .join(", ")}].
 - TUYỆT ĐỐI KHÔNG tạo lặp lại bất kỳ từ vựng nào 2 lần trong cùng bài học này và KHÔNG trùng với các từ đã học ở các bài trước!
 - ĐƯA VỀ TỪ GỐC NGUYÊN MẪU (BASE FORM / LEMMA): Nếu từ trong văn bản đang ở dạng danh từ số nhiều thêm "-s / -es / -ies" (ví dụ: parents, families, relationships) hoặc động từ chia "-s / -es / -ies / -ed / -ing" (ví dụ: identifies, resembles, interacts, developed), BẮT BUỘC phải trả trường "word" về dạng TỪ GỐC NGUYÊN MẪU (parent, family, relationship, identify, resemble, interact, develop).
-- CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Chỉ trích xuất các từ vựng trọng tâm, học thuật, từ khóa chủ đề và cụm từ cố định (collocations/phrasal verbs) đắt giá của bài học; không lấy đại từ, giới từ đơn hay các từ A1 quá sơ cấp!\n`
+- CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Chỉ trích xuất các từ vựng trọng tâm, học thuật, từ khóa chủ đề và cụm từ cố định (collocations/phrasal verbs) đắt giá của bài học; không lấy đại từ, giới từ đơn hay các từ A1 quá sơ cấp!
+- GIỮ NGUYÊN CỤM COLLOCATION (KHÔNG TÁCH RỜI): Nếu trong bài có cụm collocation, cụm danh từ học thuật hoặc phrasal verb (ví dụ: "educational participation", "academic achievement", "critical thinking", "carry out"), BẮT BUỘC giữ nguyên cả cụm làm 1 mục "word" duy nhất (chỉ đưa cụm về dạng nguyên mẫu), TUYỆT ĐỐI KHÔNG tách lẻ thành 2 từ rời rạc như "educational" và "participation"!\n`
       : `\n🚫 CẢNH BÁO CHỐNG TRÙNG LẶP & CHUẨN HÓA TỪ GỐC (ANTI-DUPLICATION & BASE FORM RULE):
 - TUYỆT ĐỐI KHÔNG tạo từ vựng bị trùng lặp (mỗi mục từ word trong danh sách vocabulary phải là DUY NHẤT 100%, không lặp lại từ đã xuất hiện ở mục trước dưới bất kỳ hình thức nào)!
 - ĐƯA VỀ TỪ GỐC NGUYÊN MẪU (BASE FORM / LEMMA): Nếu từ trong văn bản đang ở dạng danh từ số nhiều thêm "-s / -es / -ies" (ví dụ: parents, families, relationships) hoặc động từ chia "-s / -es / -ies / -ed / -ing" (ví dụ: identifies, resembles, interacts, developed), BẮT BUỘC phải trả trường "word" về dạng TỪ GỐC NGUYÊN MẪU (parent, family, relationship, identify, resemble, interact, develop).
-- CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Chỉ trích xuất các từ vựng trọng tâm, học thuật, từ khóa chủ đề và cụm từ cố định đắt giá của bài học!\n`;
+- CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Chỉ trích xuất các từ vựng trọng tâm, học thuật, từ khóa chủ đề và cụm từ cố định đắt giá của bài học!
+- GIỮ NGUYÊN CỤM COLLOCATION (KHÔNG TÁCH RỜI): Nếu trong bài có cụm collocation, cụm danh từ học thuật hoặc phrasal verb (ví dụ: "educational participation", "academic achievement", "critical thinking", "carry out"), BẮT BUỘC giữ nguyên cả cụm làm 1 mục "word" duy nhất, TUYỆT ĐỐI KHÔNG tách lẻ thành các từ đơn rời rạc!\n`;
 
   const prompt = `Bạn là một Giáo sư Ngôn ngữ học & Gia sư Đọc hiểu Sách chuyên sâu (Multilingual Book Tutor Agent - hỗ trợ sách Tiếng Anh, Tiếng Trung 繁體/簡體 Pinyin, Tiếng Nhật, Tiếng Hàn...).
 Hãy phân tích toàn diện chương sách dưới đây thuộc cuốn sách "${params.courseTitle}" và tạo ra bài học cực kỳ chi tiết bằng tiếng Việt để người học vừa nắm trọn vẹn nội dung cuốn sách, vừa giỏi từ vựng, ngữ pháp và kỹ năng dịch thuật.
@@ -2417,6 +2419,7 @@ BẮT BUỘC TRÍCH XUẤT ĐẦY ĐỦ CÁC MỤC TỪ VỰNG TRỌNG TÂM XU�
 1. TUYỆT ĐỐI KHÔNG tạo từ vựng bị lặp lại trong danh sách trả về và KHÔNG trùng với các từ đã học ở bài trước! Mỗi mục từ (word) phải là DUY NHẤT 100%!
 2. ĐƯA VỀ TỪ GỐC NGUYÊN MẪU (BASE FORM / LEMMA): Nếu từ trong sách đang ở dạng số nhiều thêm "-s / -es / -ies" (ví dụ: parents, families, relationships, communities) hoặc động từ chia "-s / -es / -ies / -ed / -ing" (ví dụ: identifies, resembles, interacts, developed), BẮT BUỘC phải chuyển trường "word" về dạng TỪ GỐC NGUYÊN MẪU (parent, family, relationship, community, identify, resemble, interact, develop).
 3. CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Ưu tiên từ vựng trọng tâm, học thuật, từ khóa theo chủ đề bài học và cụm từ cố định (collocations/phrasal verbs); không lấy đại từ, giới từ đơn hay các từ A1 quá sơ cấp.
+4. GIỮ NGUYÊN CỤM COLLOCATION (KHÔNG TÁCH RỜI): Nếu trong bài có cụm collocation, cụm danh từ học thuật hoặc phrasal verb (ví dụ: "educational participation", "social mobility", "take into account"), BẮT BUỘC giữ nguyên cả cụm làm 1 mục "word" duy nhất, TUYỆT ĐỐI KHÔNG tách nhỏ thành 2 từ rời rạc.
 ${excludeClause}
 ĐẶC BIỆT LƯU Ý VỀ CẤU TRÚC GIÁO TRÌNH TIẾNG NGOẠI NGỮ (TIẾNG TRUNG ĐƯƠNG ĐẠI / HSK / TIẾNG ANH / NHẬT / HÀN):
 Mỗi bài học thường có nhiều phần đối thoại (Dialogue I, Dialogue II, Bài đọc...) và mỗi phần đều có các bảng từ vựng độc lập được đánh số thứ tự (1, 2, 3...):
@@ -2910,6 +2913,7 @@ YÊU CẦU BẮT BUỘC CHO MỖI TỪ VỰNG:
 🚫 CẢNH BÁO CHỐNG TRÙNG LẶP & CHUẨN HÓA TỪ GỐC (ANTI-DUPLICATION & BASE FORM RULE):
 - Mỗi mục từ (word) trong danh sách trả về phải là DUY NHẤT 100%, TUYỆT ĐỐI KHÔNG tạo bất kỳ từ vựng nào bị lặp lại 2 lần hoặc trùng biến thể!
 - ĐƯA VỀ TỪ GỐC NGUYÊN MẪU (BASE FORM / LEMMA): Nếu từ trong dữ liệu nguồn đang ở dạng số nhiều thêm "-s / -es / -ies" (ví dụ: parents, families, relationships) hoặc động từ chia "-s / -es / -ies / -ed / -ing" (ví dụ: identifies, resembles, interacts), BẮT BUỘC phải chuyển trường "word" về dạng TỪ GỐC NGUYÊN MẪU (parent, family, relationship, identify, resemble, interact).
+- GIỮ NGUYÊN CỤM COLLOCATION / CỤM TỪ CỐ ĐỊNH (KHÔNG TÁCH RỜI): Nếu từ vựng trong dữ liệu nguồn hoặc chủ đề là một collocation, cụm danh từ học thuật, thành ngữ hay phrasal verb (ví dụ: "educational participation", "higher education", "academic performance", "carry out"), BẮT BUỘC giữ nguyên cả cụm làm 1 mục "word" duy nhất (không tách lẻ thành từng từ rời như "educational" và "participation"). Nếu cụm đó đang chia số nhiều/thì thì chỉ chuẩn hóa cụm về dạng nguyên mẫu.
 - CHỈ LẤY TỪ VỰNG TRỌNG TÂM: Chỉ biên soạn các từ vựng trọng tâm, học thuật và đắt giá nhất của chủ đề!
 ${existingSummary}
 DỮ LIỆU NGUỒN / NỘI DUNG FILE CHỦ ĐỀ:
