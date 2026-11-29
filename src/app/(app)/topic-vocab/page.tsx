@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Sparkles,
@@ -32,6 +32,7 @@ import {
   Globe,
   MessageSquare,
   FileUp,
+  ChevronDown,
 } from "lucide-react";
 import {
   VocabularyItem,
@@ -890,7 +891,48 @@ export default function TopicVocabStudioPage() {
     "thematic_25" | "cefr_6" | "custom_imported"
   >("thematic_25");
   const [selectedTopicSlug, setSelectedTopicSlug] = useState<string>("education");
-  const [selectedLessonBatch, setSelectedLessonBatch] = useState<number>(1); // Mặc định Bài 01 (20 từ) để học và test gọn gàng
+  // Mảng số thứ tự bài (1-based). Mảng rỗng [] = Toàn bộ (Tất cả bài)
+  const [selectedLessonBatches, setSelectedLessonBatches] = useState<number[]>([1]);
+  const [isLessonPickerOpen, setIsLessonPickerOpen] = useState(false);
+  const lessonPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isLessonPickerOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        lessonPickerRef.current &&
+        !lessonPickerRef.current.contains(e.target as Node)
+      ) {
+        setIsLessonPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isLessonPickerOpen]);
+
+  const selectedBatchKey = useMemo(() => {
+    if (selectedLessonBatches.length === 0) return "all";
+    return [...selectedLessonBatches].sort((a, b) => a - b).join("-");
+  }, [selectedLessonBatches]);
+
+  const selectedBatchShortLabel = useMemo(() => {
+    if (selectedLessonBatches.length === 0) return "Toàn bộ";
+    const sorted = [...selectedLessonBatches].sort((a, b) => a - b);
+    if (sorted.length === 1) {
+      return `Bài ${String(sorted[0]).padStart(2, "0")}`;
+    }
+    const preview = sorted.slice(0, 3).map((b) => `B${b}`).join(", ");
+    return `${sorted.length} bài (${preview}${sorted.length > 3 ? "…" : ""})`;
+  }, [selectedLessonBatches]);
+
+  const toggleLessonBatch = (batchNum: number) => {
+    setSelectedLessonBatches((prev) => {
+      if (prev.includes(batchNum)) {
+        return prev.filter((b) => b !== batchNum);
+      }
+      return [...prev, batchNum].sort((a, b) => a - b);
+    });
+  };
 
   const [activeTab, setActiveTab] = useState<
     "vocab_cards" | "flashcards" | "ai_practice" | "import_ai"
@@ -1137,9 +1179,12 @@ export default function TopicVocabStudioPage() {
   const scopedItems = useMemo(() => {
     if (!activeDeck) return [];
     let list = activeDeck.items;
-    if (selectedLessonBatch > 0) {
-      const start = (selectedLessonBatch - 1) * 20;
-      list = list.slice(start, start + 20);
+    if (selectedLessonBatches.length > 0) {
+      const sortedBatches = [...selectedLessonBatches].sort((a, b) => a - b);
+      list = sortedBatches.flatMap((batchNum) => {
+        const start = (batchNum - 1) * 20;
+        return activeDeck.items.slice(start, start + 20);
+      });
     }
     const q = searchQuery.trim().toLowerCase();
     if (!q) return list;
@@ -1151,14 +1196,14 @@ export default function TopicVocabStudioPage() {
         (it.synonyms || []).some((s) => s.toLowerCase().includes(q)) ||
         (it.antonyms || []).some((a) => a.toLowerCase().includes(q))
     );
-  }, [activeDeck, selectedLessonBatch, searchQuery]);
+  }, [activeDeck, selectedLessonBatches, searchQuery]);
 
   const topicFlashcards: FlashcardSRS[] = useMemo(() => {
     if (!activeDeck) return [];
     return scopedItems.map((it) => ({
       id: `fc-${activeDeck.id}-${it.id}`,
       courseId: activeDeck.id,
-      chapterId: `batch-${selectedLessonBatch}`,
+      chapterId: `batch-${selectedBatchKey}`,
       word: it.word,
       ipa: it.ipa,
       partOfSpeech: it.partOfSpeech,
@@ -1175,7 +1220,7 @@ export default function TopicVocabStudioPage() {
       efactor: 2.5,
       nextReviewDate: new Date().toISOString(),
     }));
-  }, [activeDeck, scopedItems, selectedLessonBatch]);
+  }, [activeDeck, scopedItems, selectedBatchKey]);
 
   // Build Unified Timed Test Questions combining:
   // - Ghép nghĩa (Matching Meaning)
@@ -1183,12 +1228,12 @@ export default function TopicVocabStudioPage() {
   // - Nghe giọng chuẩn nhận diện từ trong câu (Listening Comprehension)
   // - Tự gõ từ vựng theo nghĩa + đồng/trái nghĩa (Word Typing)
   const unifiedTestQuestions: UnifiedTopicTestQuestion[] = useMemo(() => {
-    const cacheKey = `${activeDeck?.id || "default"}_batch_${selectedLessonBatch}`;
+    const cacheKey = `${activeDeck?.id || "default"}_batch_${selectedBatchKey}`;
     const cachedPractice =
       aiPracticeCache[cacheKey] ||
-      (selectedLessonBatch === 0 ? activeDeck?.aiPractice : null);
+      (selectedLessonBatches.length === 0 ? activeDeck?.aiPractice : null);
 
-    const pool = scopedItems.slice(0, 20);
+    const pool = scopedItems.slice(0, 60);
     const allWords = pool.map((p) => p.word);
     const allMeanings = pool.map((p) => p.vietnameseMeaning);
 
@@ -1385,7 +1430,7 @@ export default function TopicVocabStudioPage() {
     });
 
     return questions;
-  }, [activeDeck, scopedItems, selectedLessonBatch, aiPracticeCache, selectedLanguage]);
+  }, [activeDeck, scopedItems, selectedBatchKey, selectedLessonBatches.length, aiPracticeCache, selectedLanguage]);
 
   // Per-question countdown timer effect:
   // Mỗi câu có thời gian đếm ngược riêng (VD: 15s / 20s / 30s).
@@ -1507,7 +1552,7 @@ export default function TopicVocabStudioPage() {
     setTestTimedOutMap({});
     setTestAudioPlayCountMap({});
     setTestTimeLeft(testDurationSeconds);
-  }, [activeDeck?.id, selectedLessonBatch, testDurationSeconds]);
+  }, [activeDeck?.id, selectedBatchKey, testDurationSeconds]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1580,7 +1625,7 @@ export default function TopicVocabStudioPage() {
     saveCustomDecksToStorage(nextDecks);
     setActiveSourceGroup("custom_imported");
     setSelectedTopicSlug(newDeck.id);
-    setSelectedLessonBatch(0);
+    setSelectedLessonBatches([]);
     setActiveTab("vocab_cards");
 
     showToast({
@@ -1662,7 +1707,7 @@ export default function TopicVocabStudioPage() {
 
       setActiveSourceGroup("custom_imported");
       setSelectedTopicSlug(deckId);
-      setSelectedLessonBatch(0);
+      setSelectedLessonBatches([]);
       setActiveTab("vocab_cards");
     } catch (err: unknown) {
       showToast({
@@ -1686,7 +1731,7 @@ export default function TopicVocabStudioPage() {
       const targetBatch = scopedItems.slice(0, 20);
       const res = await fetchAiAgent("/api/agent/topic-vocab", {
         action: "analyze_and_enrich",
-        topicTitle: `${activeDeck.title}${selectedLessonBatch > 0 ? ` - Bài ${selectedLessonBatch}` : ""
+        topicTitle: `${activeDeck.title}${selectedLessonBatches.length > 0 ? ` - ${selectedBatchShortLabel}` : ""
           }`,
         targetLanguage: selectedLanguage,
         rawInputText: targetBatch
@@ -1753,7 +1798,7 @@ export default function TopicVocabStudioPage() {
       saveCustomDecksToStorage([updatedDeck, ...filteredCustom]);
 
       if (data.practice) {
-        const cacheKey = `${activeDeck.id}_batch_${selectedLessonBatch}`;
+        const cacheKey = `${activeDeck.id}_batch_${selectedBatchKey}`;
         setAiPracticeCache((prev) => ({
           ...prev,
           [cacheKey]: data.practice,
@@ -1778,10 +1823,10 @@ export default function TopicVocabStudioPage() {
       const settings = getAppSettings();
       const res = await fetchAiAgent("/api/agent/topic-vocab", {
         action: "generate_practice",
-        topicTitle: `${activeDeck.title}${selectedLessonBatch > 0 ? ` (Bài ${selectedLessonBatch})` : ""
+        topicTitle: `${activeDeck.title}${selectedLessonBatches.length > 0 ? ` (${selectedBatchShortLabel})` : ""
           }`,
         targetLanguage: selectedLanguage,
-        vocabulary: scopedItems.slice(0, 25),
+        vocabulary: scopedItems.slice(0, 35),
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
       });
@@ -1793,7 +1838,7 @@ export default function TopicVocabStudioPage() {
 
       if (data.practice) {
         stopAllSpeech();
-        const cacheKey = `${activeDeck.id}_batch_${selectedLessonBatch}`;
+        const cacheKey = `${activeDeck.id}_batch_${selectedBatchKey}`;
         setAiPracticeCache((prev) => ({
           ...prev,
           [cacheKey]: data.practice,
@@ -2075,7 +2120,7 @@ export default function TopicVocabStudioPage() {
               if (nextLang === "English") {
                 setActiveSourceGroup("thematic_25");
                 setSelectedTopicSlug(presetTopics[0]?.slug || "education");
-                setSelectedLessonBatch(1);
+                setSelectedLessonBatches([1]);
               } else {
                 const firstPreset = PRESET_MULTILANG_DECKS.find(
                   (d) => d.language === nextLang
@@ -2086,7 +2131,7 @@ export default function TopicVocabStudioPage() {
                 setSelectedTopicSlug(
                   firstCustom?.id || firstPreset?.slug || ""
                 );
-                setSelectedLessonBatch(0);
+                setSelectedLessonBatches([]);
               }
             }}
             accentColor="amber"
@@ -2131,7 +2176,7 @@ export default function TopicVocabStudioPage() {
               value={activeDeck?.slug || activeDeck?.id || ""}
               onChange={(val) => {
                 setSelectedTopicSlug(val);
-                setSelectedLessonBatch(0);
+                setSelectedLessonBatches([]);
               }}
               accentColor="emerald"
               icon={<Layers className="h-3.5 w-3.5" />}
@@ -2151,15 +2196,15 @@ export default function TopicVocabStudioPage() {
                 if (languageCustomDecks.some((d) => d.id === val)) {
                   setActiveSourceGroup("custom_imported");
                   setSelectedTopicSlug(val);
-                  setSelectedLessonBatch(0);
+                  setSelectedLessonBatches([]);
                 } else if (presetCefr.some((t) => t.slug === val)) {
                   setActiveSourceGroup("cefr_6");
                   setSelectedTopicSlug(val);
-                  setSelectedLessonBatch(1);
+                  setSelectedLessonBatches([1]);
                 } else {
                   setActiveSourceGroup("thematic_25");
                   setSelectedTopicSlug(val);
-                  setSelectedLessonBatch(1);
+                  setSelectedLessonBatches([1]);
                 }
               }}
               accentColor="indigo"
@@ -2188,36 +2233,122 @@ export default function TopicVocabStudioPage() {
           )}
         </div>
 
-        {/* 3. CHỌN BÀI HỌC (20 TỪ / BÀI) */}
-        <div className="lg:col-span-3 space-y-1.5 min-w-0">
+        {/* 3. CHỌN BÀI HỌC (CHỌN 1 HOẶC NHIỀU BÀI — 20 TỪ / BÀI) */}
+        <div ref={lessonPickerRef} className="relative lg:col-span-3 space-y-1.5 min-w-0">
           <label className="block text-xs font-extrabold uppercase tracking-wider text-[#C8B6FF]">
-            3. Chọn Bài Học (20 từ/bài)
+            3. Chọn Bài Học (Chọn nhiều bài)
           </label>
-          <CustomSelect
-            value={String(selectedLessonBatch)}
-            onChange={(val) => setSelectedLessonBatch(Number(val))}
-            accentColor="indigo"
-            icon={<GraduationCap className="h-3.5 w-3.5" />}
-            options={[
-              {
-                value: "0",
-                label: `Toàn bộ (${activeDeck?.items.length || 0} từ)`,
-                badge: "Tất cả",
-              },
-              ...Array.from({ length: totalLessonBatches }, (_, i) => {
-                const start = i * 20 + 1;
-                const end = Math.min(
-                  (i + 1) * 20,
-                  activeDeck?.items.length || 0
-                );
-                return {
-                  value: String(i + 1),
-                  label: `Bài ${String(i + 1).padStart(2, "0")} (Từ ${start}–${end})`,
-                  badge: `${end - start + 1} từ`,
-                };
-              }),
-            ]}
-          />
+          <button
+            type="button"
+            onClick={() => setIsLessonPickerOpen((v) => !v)}
+            className={`w-full flex items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-3 text-left transition-all cursor-pointer ${
+              isLessonPickerOpen
+                ? "border-[#C8B6FF] bg-[#141413] shadow-[3px_3px_0_0_#C8B6FF]"
+                : "border-[#F5EFE6] bg-[#141413] hover:border-[#C8B6FF] shadow-[2px_2px_0_0_#F5EFE6]"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <GraduationCap className="h-4 w-4 shrink-0 text-[#C8B6FF]" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-[#F5EFE6] truncate">
+                  {selectedBatchShortLabel}
+                </p>
+                <p className="text-[10px] font-bold text-[#B8B2A6] truncate">
+                  {scopedItems.length} từ đang chọn
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-[#C8B6FF] transition-transform ${
+                isLessonPickerOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {isLessonPickerOpen && (
+            <div className="absolute right-0 left-0 mt-2 z-50 rounded-xl border-2 border-[#F5EFE6] bg-[#1D1C19] p-2.5 shadow-[5px_5px_0_0_#F5EFE6] space-y-2 animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#3A3832]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedLessonBatches([])}
+                  className={`flex-1 rounded-lg border-2 px-2.5 py-1.5 text-[11px] font-extrabold transition-colors cursor-pointer ${
+                    selectedLessonBatches.length === 0
+                      ? "border-[#F5EFE6] bg-[#C8B6FF] text-[#141413]"
+                      : "border-[#3A3832] bg-[#141413] text-[#F5EFE6] hover:border-[#C8B6FF]"
+                  }`}
+                >
+                  Toàn bộ ({activeDeck?.items.length || 0} từ)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLessonPickerOpen(false)}
+                  className="rounded-lg border-2 border-[#F5EFE6] bg-[#F3C969] px-3 py-1.5 text-[11px] font-extrabold text-[#141413] cursor-pointer"
+                >
+                  Xong
+                </button>
+              </div>
+
+              <div className="max-h-60 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
+                {Array.from({ length: totalLessonBatches }, (_, i) => {
+                  const batchNum = i + 1;
+                  const start = i * 20 + 1;
+                  const end = Math.min(
+                    (i + 1) * 20,
+                    activeDeck?.items.length || 0
+                  );
+                  const isChecked =
+                    selectedLessonBatches.length === 0 ||
+                    selectedLessonBatches.includes(batchNum);
+                  const isExplicitlyPicked =
+                    selectedLessonBatches.includes(batchNum);
+
+                  return (
+                    <button
+                      key={batchNum}
+                      type="button"
+                      onClick={() => {
+                        if (selectedLessonBatches.length === 0) {
+                          // Từ "Toàn bộ" -> click 1 bài để chọn riêng bài đó
+                          setSelectedLessonBatches([batchNum]);
+                        } else {
+                          toggleLessonBatch(batchNum);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        isExplicitlyPicked
+                          ? "border-[#C8B6FF] bg-[#141413] text-[#F5EFE6]"
+                          : isChecked
+                          ? "border-[#3A3832] bg-[#141413]/80 text-[#F5EFE6] hover:border-[#C8B6FF]"
+                          : "border-[#3A3832] bg-[#141413]/40 text-[#B8B2A6] hover:border-[#F5EFE6] hover:text-[#F5EFE6]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            isChecked
+                              ? "border-[#C8B6FF] bg-[#C8B6FF] text-[#141413]"
+                              : "border-[#6B675E]"
+                          }`}
+                        >
+                          {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                        </span>
+                        <span className="truncate font-bold">
+                          Bài {String(batchNum).padStart(2, "0")} (Từ {start}–{end})
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded bg-[#262520] px-1.5 py-0.5 text-[10px] font-bold text-[#B8D8F8]">
+                        {end - start + 1} từ
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-[10px] text-[#B8B2A6] pt-1 border-t border-[#3A3832]">
+                Mẹo: Tích chọn nhiều bài (VD: Bài 01 + 02 + 03) để học Flashcard &amp; Thi tổng hợp chung!
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2277,7 +2408,7 @@ export default function TopicVocabStudioPage() {
       {/* ===================================================================== */}
       {activeTab === "vocab_cards" && (
         <div
-          key={`tab-vocab-${selectedLanguage}-${activeDeck?.id}-${selectedLessonBatch}`}
+          key={`tab-vocab-${selectedLanguage}-${activeDeck?.id}-${selectedBatchKey}`}
           className="space-y-5 animate-in fade-in slide-in-from-bottom-2 duration-200"
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-xl border-2 border-[#F5EFE6] bg-[#1D1C19] p-4 shadow-[4px_4px_0_0_#F5EFE6]">
@@ -2489,7 +2620,7 @@ export default function TopicVocabStudioPage() {
       {/* ===================================================================== */}
       {activeTab === "flashcards" && (
         <div
-          key={`tab-flashcards-${selectedLanguage}-${activeDeck?.id}-${selectedLessonBatch}`}
+          key={`tab-flashcards-${selectedLanguage}-${activeDeck?.id}-${selectedBatchKey}`}
           className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-200"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#F5EFE6] bg-[#1D1C19] p-4 shadow-[4px_4px_0_0_#F5EFE6]">
@@ -2529,7 +2660,7 @@ export default function TopicVocabStudioPage() {
       {/* ===================================================================== */}
       {activeTab === "ai_practice" && (
         <div
-          key={`tab-test-${selectedLanguage}-${activeDeck?.id}-${selectedLessonBatch}`}
+          key={`tab-test-${selectedLanguage}-${activeDeck?.id}-${selectedBatchKey}`}
           className="animate-in fade-in slide-in-from-bottom-2 duration-200"
         >
           {/* TRẠNG THÁI CHƯA BẮT ĐẦU: Màn hình chuẩn bị gọn gàng, bấm Bắt đầu mới mở khung Focus câu hỏi */}
@@ -2542,9 +2673,9 @@ export default function TopicVocabStudioPage() {
               <div className="space-y-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#F5EFE6] bg-[#C8B6FF] px-3 py-0.5 text-xs font-extrabold text-[#141413]">
                   {activeDeck?.title}{" "}
-                  {selectedLessonBatch > 0
-                    ? `• Bài ${String(selectedLessonBatch).padStart(2, "0")}`
-                    : ""}
+                  {selectedLessonBatches.length > 0
+                    ? `• ${selectedBatchShortLabel}`
+                    : "• Toàn bộ"}
                 </span>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#F5EFE6]">
                   Bài Test Tổng Hợp Từ Vựng Chủ Đề ({unifiedTestQuestions.length} câu)
@@ -3353,9 +3484,7 @@ export default function TopicVocabStudioPage() {
           <AiLessonChatWidget
             mode="floating"
             courseTitle={`Từ vựng Chủ đề (${selectedLanguage})`}
-            chapterTitle={`${activeDeck?.title || "Chủ đề"} — Bài ${String(
-              selectedLessonBatch + 1
-            ).padStart(2, "0")}`}
+            chapterTitle={`${activeDeck?.title || "Chủ đề"} — ${selectedBatchShortLabel}`}
             vocabularyList={scopedItems}
           />
         </>
