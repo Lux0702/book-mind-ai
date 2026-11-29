@@ -266,8 +266,8 @@ export default function AttendanceDashboard({
               disabled={isCheckedInToday || isSyncingCloud}
               onClick={handleManualCheckIn}
               className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl border-2 border-[#F5EFE6] px-5 py-3 text-xs sm:text-sm font-extrabold transition-transform ${isCheckedInToday
-                  ? "bg-[#A7D7A9] text-[#141413] cursor-default"
-                  : "bg-[#F3C969] text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] hover:bg-[#f7d683] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_0_#F5EFE6] cursor-pointer"
+                ? "bg-[#A7D7A9] text-[#141413] cursor-default"
+                : "bg-[#F3C969] text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] hover:bg-[#f7d683] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[1px_1px_0_0_#F5EFE6] cursor-pointer"
                 }`}
             >
               <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
@@ -317,12 +317,12 @@ export default function AttendanceDashboard({
                 <div
                   key={i}
                   className={`flex flex-col items-center justify-center rounded-xl border-2 py-2 px-1 sm:p-3 text-center ${isToday
-                      ? active
-                        ? "border-[#F5EFE6] bg-[#F3C969] text-[#141413]"
-                        : "border-[#F3C969] bg-[#141413] text-[#F3C969]"
-                      : active
-                        ? "border-[#A7D7A9] bg-[#141413] text-[#A7D7A9]"
-                        : "border-[#3A3832] bg-[#141413] text-[#7A756A]"
+                    ? active
+                      ? "border-[#F5EFE6] bg-[#F3C969] text-[#141413]"
+                      : "border-[#F3C969] bg-[#141413] text-[#F3C969]"
+                    : active
+                      ? "border-[#A7D7A9] bg-[#141413] text-[#A7D7A9]"
+                      : "border-[#3A3832] bg-[#141413] text-[#7A756A]"
                     }`}
                 >
                   <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight">
@@ -508,10 +508,10 @@ export default function AttendanceDashboard({
                 >
                   <div
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#F5EFE6] text-[#141413] ${act.type === "vocab_review"
-                        ? "bg-[#C8B6FF]"
-                        : act.type === "check_in"
-                          ? "bg-[#F3C969]"
-                          : "bg-[#A7D7A9]"
+                      ? "bg-[#C8B6FF]"
+                      : act.type === "check_in"
+                        ? "bg-[#F3C969]"
+                        : "bg-[#A7D7A9]"
                       }`}
                   >
                     {act.type === "vocab_review" ? (

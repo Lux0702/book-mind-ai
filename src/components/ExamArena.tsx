@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
   Trophy,
   Sparkles,
@@ -769,10 +770,10 @@ export default function ExamArena({
     }
   }, [isQuestionLocked]);
 
-  // Lock background page scroll on mobile while full-screen exam mode is active
+  // Lock background page scroll while focus exam overlay is active (both mobile & desktop)
   useEffect(() => {
     if (!examStarted || examFinished || mode !== "timed_chapter_exam") return;
-    if (typeof window === "undefined" || window.innerWidth >= 768) return;
+    if (typeof document === "undefined") return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -938,7 +939,7 @@ export default function ExamArena({
   return (
     <div ref={arenaContainerRef} className="space-y-6">
       <SelectionAiPopover
-        containerRef={arenaContainerRef}
+        containerRef={examStarted && !examFinished ? undefined : arenaContainerRef}
         courseTitle={course.title}
         chapterTitle={targetChapter.title}
         chapterText={targetChapter.rawText.slice(0, 6000)}
@@ -1317,336 +1318,339 @@ export default function ExamArena({
                 ))}
               </div>
             </div>
-          ) : currentExamQ ? (
-            /* Active Timed Question View — Full-Screen Focus Mode on Mobile (< md) + Compact Sticky on Desktop */
-            <div className="fixed inset-0 z-[80] flex h-[100dvh] flex-col bg-[#141413] md:static md:inset-auto md:z-auto md:block md:h-auto md:bg-transparent md:space-y-3.5">
-              {/* Top Question Bar & Countdown Timer (Pinned on Mobile) */}
-              <div className="shrink-0 border-b-2 border-[#3A3832] bg-[#1D1C19] px-3.5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 md:border-none md:bg-transparent md:p-0 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 md:rounded-xl md:border-2 md:border-[#3A3832] md:bg-[#141413] md:px-3.5 md:py-2.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 rounded-lg border-2 border-[#F5EFE6] bg-[#C8B6FF] px-2.5 py-0.5 text-xs font-extrabold text-[#141413]">
-                      Câu {examStepIndex + 1} / {examQuestions.length}
-                    </span>
-                    <span className="text-xs font-bold text-[#F5EFE6] truncate">
-                      {currentExamQ.categoryLabel}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {/* Timer Badge */}
-                    {isCurrentQuestionUntimed ? (
-                      <div className="flex items-center gap-1 rounded-full border-2 border-[#F5EFE6] bg-[#A7D7A9] px-2.5 py-0.5 text-[11px] sm:text-xs font-extrabold text-[#141413]">
-                        <InfinityIcon className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Dịch thuật — Không giới hạn giờ</span>
-                        <span className="sm:hidden">Không giờ</span>
+          ) : currentExamQ && typeof document !== "undefined" ? (
+            /* Active Timed Question View — Full-Screen on Mobile + Centered Zero-Scroll Focus Overlay on Desktop */
+            createPortal(
+              <div className="fixed inset-0 z-[120] flex h-[100dvh] flex-col bg-[#141413] md:items-center md:justify-center md:bg-[#141413]/90 md:backdrop-blur-sm md:p-5">
+                <div className="flex flex-1 min-h-0 flex-col w-full md:flex-none md:max-w-4xl md:max-h-[92dvh] md:rounded-2xl md:border-2 md:border-[#F5EFE6] md:bg-[#1D1C19] md:shadow-[6px_6px_0_0_#F5EFE6] md:overflow-hidden">
+                  {/* Top Question Bar & Countdown Timer (Pinned) */}
+                  <div className="shrink-0 border-b-2 border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] px-3.5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 md:px-5 md:py-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="shrink-0 rounded-lg border-2 border-[#F5EFE6] bg-[#C8B6FF] px-2.5 py-0.5 text-xs font-extrabold text-[#141413]">
+                          Câu {examStepIndex + 1} / {examQuestions.length}
+                        </span>
+                        <span className="text-xs font-bold text-[#F5EFE6] truncate">
+                          {currentExamQ.categoryLabel}
+                        </span>
                       </div>
-                    ) : (
-                      <div
-                        className={`flex items-center gap-1 rounded-full border-2 border-[#F5EFE6] px-2.5 py-0.5 text-xs font-extrabold text-[#141413] ${
-                          timeLeft <= 5
-                            ? "bg-[#FF8A8A] animate-pulse"
-                            : timeLeft <= 10
-                            ? "bg-[#F3C969]"
-                            : "bg-[#B8D8F8]"
-                        }`}
-                      >
-                        <Timer className="h-3.5 w-3.5" />
-                        <span>{timeLeft}s</span>
-                      </div>
-                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExamStarted(false);
-                        setExamFinished(false);
-                      }}
-                      className="rounded-lg border border-[#3A3832] bg-[#141413] px-2.5 py-1 text-[11px] font-bold text-[#B8B2A6] hover:border-[#F5EFE6] hover:text-[#F5EFE6] cursor-pointer"
-                    >
-                      Thoát
-                    </button>
-                  </div>
-                </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isCurrentQuestionUntimed ? (
+                          <div className="flex items-center gap-1 rounded-full border-2 border-[#F5EFE6] bg-[#A7D7A9] px-2.5 py-0.5 text-[11px] sm:text-xs font-extrabold text-[#141413]">
+                            <InfinityIcon className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Dịch thuật — Không giới hạn giờ</span>
+                            <span className="sm:hidden">Không giờ</span>
+                          </div>
+                        ) : (
+                          <div
+                            className={`flex items-center gap-1 rounded-full border-2 border-[#F5EFE6] px-2.5 py-0.5 text-xs font-extrabold text-[#141413] ${
+                              timeLeft <= 5
+                                ? "bg-[#FF8A8A] animate-pulse"
+                                : timeLeft <= 10
+                                ? "bg-[#F3C969]"
+                                : "bg-[#B8D8F8]"
+                            }`}
+                          >
+                            <Timer className="h-3.5 w-3.5" />
+                            <span>{timeLeft}s</span>
+                          </div>
+                        )}
 
-                {/* Visual Progress Bar for Timer */}
-                {!isCurrentQuestionUntimed && (
-                  <div className="h-2 w-full overflow-hidden rounded-full border border-[#F5EFE6] bg-[#141413]">
-                    <div
-                      className={`h-full transition-all duration-1000 ${
-                        timeLeft <= 5
-                          ? "bg-[#FF8A8A]"
-                          : timeLeft <= 10
-                          ? "bg-[#F3C969]"
-                          : "bg-[#B8D8F8]"
-                      }`}
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          Math.round((timeLeft / secondsPerQuestion) * 100)
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Middle Scrollable Area (Guaranteed Touch Scroll on Mobile) */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-3.5 space-y-3.5 md:overflow-visible md:p-0">
-                {/* Question Prompt Box */}
-                <div className="rounded-xl border-2 border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <h4 className="text-sm sm:text-base font-extrabold leading-relaxed text-[#F5EFE6]">
-                      {currentExamQ.promptText}
-                    </h4>
-                    {shouldShowAudioForQuestion(currentExamQ) && (
-                      <AudioSpeakButton
-                        text={currentExamQ.promptText}
-                        showLabel={false}
-                        className="shrink-0 rounded-xl border-2 border-[#F5EFE6] bg-[#B8D8F8] p-2 text-[#141413]"
-                      />
-                    )}
-                  </div>
-                  {currentExamQ.subHint && (
-                    <div className="pt-0.5">
-                      {!showExamHint ? (
                         <button
                           type="button"
-                          onClick={() => setShowExamHint(true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#F3C969]/60 bg-[#141413] md:bg-[#1D1C19] px-2.5 py-1 text-[11px] font-bold text-[#F3C969] hover:border-[#F3C969] hover:bg-[#262520] transition-colors cursor-pointer"
+                          onClick={() => {
+                            setExamStarted(false);
+                            setExamFinished(false);
+                          }}
+                          className="rounded-lg border border-[#3A3832] bg-[#141413] md:bg-[#1D1C19] px-2.5 py-1 text-[11px] font-bold text-[#B8B2A6] hover:border-[#F5EFE6] hover:text-[#F5EFE6] cursor-pointer"
                         >
-                          <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-                          <span>Xem gợi ý</span>
+                          Thoát
                         </button>
-                      ) : (
-                        <div className="flex items-start justify-between gap-2 rounded-lg border border-[#F3C969]/50 bg-[#141413] md:bg-[#1D1C19] px-3 py-2 text-xs text-[#F3C969]">
-                          <p className="flex items-start gap-1.5 leading-relaxed">
-                            <Lightbulb className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#F3C969]" />
-                            <span>{currentExamQ.subHint}</span>
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setShowExamHint(false)}
-                            className="shrink-0 text-[11px] font-bold text-[#B8B2A6] hover:text-[#F5EFE6] cursor-pointer"
-                          >
-                            Ẩn
-                          </button>
+                      </div>
+                    </div>
+
+                    {!isCurrentQuestionUntimed && (
+                      <div className="h-2 w-full overflow-hidden rounded-full border border-[#F5EFE6] bg-[#141413]">
+                        <div
+                          className={`h-full transition-all duration-1000 ${
+                            timeLeft <= 5
+                              ? "bg-[#FF8A8A]"
+                              : timeLeft <= 10
+                              ? "bg-[#F3C969]"
+                              : "bg-[#B8D8F8]"
+                          }`}
+                          style={{
+                            width: `${Math.max(
+                              0,
+                              Math.round((timeLeft / secondsPerQuestion) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Middle Scrollable Area (Fits cleanly on Web & Mobile without page scroll) */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-3.5 md:px-5 md:py-4 space-y-3.5">
+                    {/* Question Prompt Box */}
+                    <div className="rounded-xl border-2 border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <h4 className="text-sm sm:text-base font-extrabold leading-relaxed text-[#F5EFE6]">
+                          {currentExamQ.promptText}
+                        </h4>
+                        {shouldShowAudioForQuestion(currentExamQ) && (
+                          <AudioSpeakButton
+                            text={currentExamQ.promptText}
+                            showLabel={false}
+                            className="shrink-0 rounded-xl border-2 border-[#F5EFE6] bg-[#B8D8F8] p-2 text-[#141413]"
+                          />
+                        )}
+                      </div>
+                      {currentExamQ.subHint && (
+                        <div className="pt-0.5">
+                          {!showExamHint ? (
+                            <button
+                              type="button"
+                              onClick={() => setShowExamHint(true)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#F3C969]/60 bg-[#141413] md:bg-[#1D1C19] px-2.5 py-1 text-[11px] font-bold text-[#F3C969] hover:border-[#F3C969] hover:bg-[#262520] transition-colors cursor-pointer"
+                            >
+                              <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                              <span>Xem gợi ý</span>
+                            </button>
+                          ) : (
+                            <div className="flex items-start justify-between gap-2 rounded-lg border border-[#F3C969]/50 bg-[#141413] md:bg-[#1D1C19] px-3 py-2 text-xs text-[#F3C969]">
+                              <p className="flex items-start gap-1.5 leading-relaxed">
+                                <Lightbulb className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#F3C969]" />
+                                <span>{currentExamQ.subHint}</span>
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setShowExamHint(false)}
+                                className="shrink-0 text-[11px] font-bold text-[#B8B2A6] hover:text-[#F5EFE6] cursor-pointer"
+                              >
+                                Ẩn
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
+                    </div>
+
+                    {/* Render Input by Question Type */}
+                    {currentExamQ.type === "quiz" && currentExamQ.options && (
+                      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                        {currentExamQ.options.map((opt, oIdx) => {
+                          const isPicked = userQuizChoice === oIdx;
+                          const isRight = currentExamQ.correctIndex === oIdx;
+                          let cls =
+                            "border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] text-[#F5EFE6] hover:border-[#F5EFE6]";
+                          if (isQuestionLocked) {
+                            if (isRight)
+                              cls =
+                                "border-[#F5EFE6] bg-[#A7D7A9] text-[#141413] font-extrabold";
+                            else if (isPicked)
+                              cls =
+                                "border-[#F5EFE6] bg-[#FF8A8A] text-[#141413] font-extrabold";
+                          } else if (isPicked) {
+                            cls =
+                              "border-[#F5EFE6] bg-[#F3C969] text-[#141413] font-extrabold shadow-[3px_3px_0_0_#F5EFE6]";
+                          }
+
+                          return (
+                            <button
+                              key={oIdx}
+                              type="button"
+                              disabled={isQuestionLocked}
+                              onClick={() => {
+                                if (isQuestionLocked) return;
+                                setUserQuizChoice(oIdx);
+                                const isCorrect = oIdx === currentExamQ.correctIndex;
+                                setIsQuestionLocked(true);
+                                setExamResults((prev) => [
+                                  ...prev,
+                                  {
+                                    question: currentExamQ,
+                                    isCorrect,
+                                    timedOut: false,
+                                    userAnswerText:
+                                      currentExamQ.options?.[oIdx] || "Đã chọn đáp án",
+                                  },
+                                ]);
+                              }}
+                              className={`min-h-[48px] rounded-xl border-2 px-3.5 py-3 text-left text-sm transition-colors cursor-pointer ${cls}`}
+                            >
+                              <span className="mr-2 font-black">
+                                {String.fromCharCode(65 + oIdx)}.
+                              </span>
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {currentExamQ.type === "cloze" && (
+                      <div className="space-y-2.5">
+                        <input
+                          type="text"
+                          disabled={isQuestionLocked}
+                          value={userClozeInput}
+                          onChange={(e) => setUserClozeInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && userClozeInput.trim() && !isQuestionLocked) {
+                              e.preventDefault();
+                              handleConfirmTimedAnswer();
+                            }
+                          }}
+                          placeholder="Nhập từ vựng / cấu trúc ngữ pháp còn thiếu vào đây (Nhấn Enter để chốt)..."
+                          className="w-full rounded-lg border-2 border-[#F5EFE6] bg-[#1D1C19] md:bg-[#141413] px-4 py-3 text-sm text-[#F5EFE6] focus:border-[#F3C969] focus:shadow-[2px_2px_0_0_#F3C969] focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    {currentExamQ.type === "translation" && (
+                      <div className="space-y-2.5">
+                        <textarea
+                          rows={3}
+                          disabled={isQuestionLocked || isEvaluatingTranslation}
+                          value={userTranslationInput}
+                          onChange={(e) => setUserTranslationInput(e.target.value)}
+                          placeholder="Nhập bản dịch tiếng Việt của bạn (Không giới hạn thời gian)..."
+                          className="w-full rounded-lg border-2 border-[#F5EFE6] bg-[#1D1C19] md:bg-[#141413] p-3 text-sm text-[#F5EFE6] focus:border-[#F3C969] focus:shadow-[2px_2px_0_0_#F3C969] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Bottom Pinned Action Buttons / Instant Feedback Bar (Always visible on Web & Mobile) */}
+                  {!isQuestionLocked ? (
+                    currentExamQ.type !== "quiz" && (
+                      <div className="shrink-0 border-t-2 border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3.5 flex justify-end">
+                        {currentExamQ.type === "translation" ? (
+                          <button
+                            type="button"
+                            disabled={
+                              isEvaluatingTranslation || !userTranslationInput.trim()
+                            }
+                            onClick={handleEvaluateUntimedTranslation}
+                            className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] px-5 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] disabled:opacity-40 cursor-pointer"
+                          >
+                            {isEvaluatingTranslation ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                AI đang chấm điểm câu dịch...
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="h-4 w-4" />
+                                Nộp Câu Dịch &amp; Chấm Điểm AI
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!userClozeInput.trim()}
+                            onClick={handleConfirmTimedAnswer}
+                            className="w-full sm:w-auto rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] px-5 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] disabled:opacity-40 cursor-pointer"
+                          >
+                            Chốt Đáp Án (Enter)
+                          </button>
+                        )}
+                      </div>
+                    )
+                  ) : (
+                    <div className="shrink-0 border-t-2 border-[#F5EFE6] bg-[#1D1C19] md:bg-[#141413] px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:py-3.5 animate-in fade-in slide-in-from-bottom-2 duration-150">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="min-w-0 flex-1 space-y-1.5 max-h-[34dvh] md:max-h-40 overflow-y-auto overscroll-contain pr-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {timeLeft <= 0 && !isCurrentQuestionUntimed ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[#FF8A8A] px-2 py-0.5 text-[11px] font-black text-[#141413]">
+                                <XCircle className="h-3.5 w-3.5" />
+                                Hết giờ
+                              </span>
+                            ) : examResults[examResults.length - 1]?.isCorrect ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[#A7D7A9] px-2 py-0.5 text-[11px] font-black text-[#141413]">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Chính xác!
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[#FF8A8A] px-2 py-0.5 text-[11px] font-black text-[#141413]">
+                                <XCircle className="h-3.5 w-3.5" />
+                                Chưa đúng
+                              </span>
+                            )}
+
+                            {currentExamQ.type === "quiz" &&
+                              currentExamQ.options &&
+                              currentExamQ.correctIndex !== undefined && (
+                                <span className="text-xs text-[#A7D7A9]">
+                                  Đáp án đúng:{" "}
+                                  <strong className="text-[#F5EFE6] underline decoration-[#A7D7A9]">
+                                    {String.fromCharCode(65 + currentExamQ.correctIndex)}.{" "}
+                                    {currentExamQ.options[currentExamQ.correctIndex]}
+                                  </strong>
+                                </span>
+                              )}
+
+                            {currentExamQ.type === "cloze" && (
+                              <span className="text-xs text-[#A7D7A9]">
+                                Đáp án đúng:{" "}
+                                <strong className="text-[#F5EFE6] underline decoration-[#A7D7A9]">
+                                  {currentExamQ.correctTextAnswer}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+
+                          {currentExamQ.explanation && (
+                            <div className="flex items-start gap-1.5 rounded-lg border border-[#3A3832] bg-[#141413] md:bg-[#1D1C19] px-2.5 py-2 text-xs leading-relaxed text-[#F5EFE6]">
+                              <Lightbulb className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#F3C969]" />
+                              <div>
+                                <strong className="text-[#F3C969]">Giải thích chi tiết: </strong>
+                                <span>{currentExamQ.explanation}</span>
+                              </div>
+                            </div>
+                          )}
+
+                          {currentTranslationEval && (
+                            <div className="space-y-1 text-xs">
+                              <div className="font-extrabold text-[#B8D8F8]">
+                                Điểm AI:{" "}
+                                <span className="text-[#A7D7A9]">
+                                  {currentTranslationEval.overallScore}%
+                                </span>{" "}
+                                (Sát nghĩa: {currentTranslationEval.semanticAccuracy}% • Ngữ pháp:{" "}
+                                {currentTranslationEval.grammarAndStructure}%)
+                              </div>
+                              <p className="flex items-start gap-1.5 text-[#A7D7A9]">
+                                <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                <span>Gợi ý: {currentTranslationEval.suggestedTranslation}</span>
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleNextExamQuestion}
+                          className="w-full sm:w-auto shrink-0 flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#F5EFE6] bg-[#F3C969] px-4 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] cursor-pointer"
+                        >
+                          <span>
+                            {examStepIndex + 1 >= examQuestions.length
+                              ? "Xem Tổng Kết"
+                              : "Câu Tiếp Theo (Enter)"}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
-
-                {/* Render Input by Question Type */}
-                {currentExamQ.type === "quiz" && currentExamQ.options && (
-                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-                    {currentExamQ.options.map((opt, oIdx) => {
-                      const isPicked = userQuizChoice === oIdx;
-                      const isRight = currentExamQ.correctIndex === oIdx;
-                      let cls =
-                        "border-[#3A3832] bg-[#1D1C19] md:bg-[#141413] text-[#F5EFE6] hover:border-[#F5EFE6]";
-                      if (isQuestionLocked) {
-                        if (isRight)
-                          cls =
-                            "border-[#F5EFE6] bg-[#A7D7A9] text-[#141413] font-extrabold";
-                        else if (isPicked)
-                          cls =
-                            "border-[#F5EFE6] bg-[#FF8A8A] text-[#141413] font-extrabold";
-                      } else if (isPicked) {
-                        cls =
-                          "border-[#F5EFE6] bg-[#F3C969] text-[#141413] font-extrabold shadow-[3px_3px_0_0_#F5EFE6]";
-                      }
-
-                      return (
-                        <button
-                          key={oIdx}
-                          type="button"
-                          disabled={isQuestionLocked}
-                          onClick={() => {
-                            if (isQuestionLocked) return;
-                            setUserQuizChoice(oIdx);
-                            const isCorrect = oIdx === currentExamQ.correctIndex;
-                            setIsQuestionLocked(true);
-                            setExamResults((prev) => [
-                              ...prev,
-                              {
-                                question: currentExamQ,
-                                isCorrect,
-                                timedOut: false,
-                                userAnswerText:
-                                  currentExamQ.options?.[oIdx] || "Đã chọn đáp án",
-                              },
-                            ]);
-                          }}
-                          className={`min-h-[48px] rounded-xl border-2 px-3.5 py-3 text-left text-sm transition-colors cursor-pointer ${cls}`}
-                        >
-                          <span className="mr-2 font-black">
-                            {String.fromCharCode(65 + oIdx)}.
-                          </span>
-                          {opt}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {currentExamQ.type === "cloze" && (
-                  <div className="space-y-2.5">
-                    <input
-                      type="text"
-                      disabled={isQuestionLocked}
-                      value={userClozeInput}
-                      onChange={(e) => setUserClozeInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && userClozeInput.trim() && !isQuestionLocked) {
-                          e.preventDefault();
-                          handleConfirmTimedAnswer();
-                        }
-                      }}
-                      placeholder="Nhập từ vựng / cấu trúc ngữ pháp còn thiếu vào đây (Nhấn Enter để chốt)..."
-                      className="w-full rounded-lg border-2 border-[#F5EFE6] bg-[#1D1C19] md:bg-[#141413] px-4 py-3 text-sm text-[#F5EFE6] focus:border-[#F3C969] focus:shadow-[2px_2px_0_0_#F3C969] focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                {currentExamQ.type === "translation" && (
-                  <div className="space-y-2.5">
-                    <textarea
-                      rows={3}
-                      disabled={isQuestionLocked || isEvaluatingTranslation}
-                      value={userTranslationInput}
-                      onChange={(e) => setUserTranslationInput(e.target.value)}
-                      placeholder="Nhập bản dịch tiếng Việt của bạn (Không giới hạn thời gian)..."
-                      className="w-full rounded-lg border-2 border-[#F5EFE6] bg-[#1D1C19] md:bg-[#141413] p-3 text-sm text-[#F5EFE6] focus:border-[#F3C969] focus:shadow-[2px_2px_0_0_#F3C969] focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom Pinned Action Buttons / Instant Feedback Bar */}
-              {!isQuestionLocked ? (
-                currentExamQ.type !== "quiz" && (
-                  <div className="shrink-0 border-t-2 border-[#3A3832] bg-[#1D1C19] px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:border-none md:bg-transparent md:p-0 flex justify-end">
-                    {currentExamQ.type === "translation" ? (
-                      <button
-                        type="button"
-                        disabled={
-                          isEvaluatingTranslation || !userTranslationInput.trim()
-                        }
-                        onClick={handleEvaluateUntimedTranslation}
-                        className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] px-5 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] disabled:opacity-40 cursor-pointer"
-                      >
-                        {isEvaluatingTranslation ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            AI đang chấm điểm câu dịch...
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="h-4 w-4" />
-                            Nộp Câu Dịch &amp; Chấm Điểm AI
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!userClozeInput.trim()}
-                        onClick={handleConfirmTimedAnswer}
-                        className="w-full sm:w-auto rounded-xl border-2 border-[#F5EFE6] bg-[#A7D7A9] px-5 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] disabled:opacity-40 cursor-pointer"
-                      >
-                        Chốt Đáp Án (Enter)
-                      </button>
-                    )}
-                  </div>
-                )
-              ) : (
-                <div className="shrink-0 border-t-2 border-[#F5EFE6] bg-[#1D1C19] px-3.5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:sticky md:bottom-3 md:z-30 md:rounded-xl md:border-2 md:bg-[#141413]/95 md:backdrop-blur-md md:p-3.5 md:shadow-[4px_4px_0_0_#F5EFE6] animate-in fade-in slide-in-from-bottom-2 duration-150">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1 space-y-1.5 max-h-[34dvh] md:max-h-44 overflow-y-auto overscroll-contain pr-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {timeLeft <= 0 && !isCurrentQuestionUntimed ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#FF8A8A] px-2 py-0.5 text-[11px] font-black text-[#141413]">
-                            <XCircle className="h-3.5 w-3.5" />
-                            Hết giờ
-                          </span>
-                        ) : examResults[examResults.length - 1]?.isCorrect ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#A7D7A9] px-2 py-0.5 text-[11px] font-black text-[#141413]">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Chính xác!
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#FF8A8A] px-2 py-0.5 text-[11px] font-black text-[#141413]">
-                            <XCircle className="h-3.5 w-3.5" />
-                            Chưa đúng
-                          </span>
-                        )}
-
-                        {currentExamQ.type === "quiz" &&
-                          currentExamQ.options &&
-                          currentExamQ.correctIndex !== undefined && (
-                            <span className="text-xs text-[#A7D7A9]">
-                              Đáp án đúng:{" "}
-                              <strong className="text-[#F5EFE6] underline decoration-[#A7D7A9]">
-                                {String.fromCharCode(65 + currentExamQ.correctIndex)}.{" "}
-                                {currentExamQ.options[currentExamQ.correctIndex]}
-                              </strong>
-                            </span>
-                          )}
-
-                        {currentExamQ.type === "cloze" && (
-                          <span className="text-xs text-[#A7D7A9]">
-                            Đáp án đúng:{" "}
-                            <strong className="text-[#F5EFE6] underline decoration-[#A7D7A9]">
-                              {currentExamQ.correctTextAnswer}
-                            </strong>
-                          </span>
-                        )}
-                      </div>
-
-                      {currentExamQ.explanation && (
-                        <div className="flex items-start gap-1.5 rounded-lg border border-[#3A3832] bg-[#141413] md:bg-[#1D1C19] px-2.5 py-2 text-xs leading-relaxed text-[#F5EFE6]">
-                          <Lightbulb className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#F3C969]" />
-                          <div>
-                            <strong className="text-[#F3C969]">Giải thích chi tiết: </strong>
-                            <span>{currentExamQ.explanation}</span>
-                          </div>
-                        </div>
-                      )}
-
-                      {currentTranslationEval && (
-                        <div className="space-y-1 text-xs">
-                          <div className="font-extrabold text-[#B8D8F8]">
-                            Điểm AI:{" "}
-                            <span className="text-[#A7D7A9]">
-                              {currentTranslationEval.overallScore}%
-                            </span>{" "}
-                            (Sát nghĩa: {currentTranslationEval.semanticAccuracy}% • Ngữ pháp:{" "}
-                            {currentTranslationEval.grammarAndStructure}%)
-                          </div>
-                          <p className="flex items-start gap-1.5 text-[#A7D7A9]">
-                            <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                            <span>Gợi ý: {currentTranslationEval.suggestedTranslation}</span>
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleNextExamQuestion}
-                      className="w-full sm:w-auto shrink-0 flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#F5EFE6] bg-[#F3C969] px-4 py-2.5 text-xs font-extrabold text-[#141413] shadow-[3px_3px_0_0_#F5EFE6] transition-transform active:translate-x-[2px] active:translate-y-[2px] cursor-pointer"
-                    >
-                      <span>
-                        {examStepIndex + 1 >= examQuestions.length
-                          ? "Xem Tổng Kết"
-                          : "Câu Tiếp Theo (Enter)"}
-                      </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+              </div>,
+              document.body
+            )
           ) : null}
         </div>
       )}

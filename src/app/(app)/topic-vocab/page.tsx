@@ -893,6 +893,7 @@ export default function TopicVocabStudioPage() {
   const [selectedTopicSlug, setSelectedTopicSlug] = useState<string>("education");
   // Mảng số thứ tự bài (1-based). Mảng rỗng [] = Toàn bộ (Tất cả bài)
   const [selectedLessonBatches, setSelectedLessonBatches] = useState<number[]>([1]);
+  const [testQuestionCount, setTestQuestionCount] = useState<number | "all">("all");
   const [isLessonPickerOpen, setIsLessonPickerOpen] = useState(false);
   const lessonPickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -1233,7 +1234,11 @@ export default function TopicVocabStudioPage() {
       aiPracticeCache[cacheKey] ||
       (selectedLessonBatches.length === 0 ? activeDeck?.aiPractice : null);
 
-    const pool = scopedItems.slice(0, 60);
+    const pool = scopedItems;
+    const desiredCount =
+      testQuestionCount === "all"
+        ? pool.length
+        : Math.max(1, Math.min(pool.length, Number(testQuestionCount) || 16));
     const allWords = pool.map((p) => p.word);
     const allMeanings = pool.map((p) => p.vietnameseMeaning);
 
@@ -1342,11 +1347,11 @@ export default function TopicVocabStudioPage() {
           });
         });
 
-      return questions;
+      return questions.slice(0, desiredCount);
     }
 
-    // Mặc định: Tạo ngay bài Test Tổng Hợp 16 câu xoay vòng cả 4 kỹ năng từ danh sách từ hiện tại
-    pool.slice(0, 16).forEach((v, idx) => {
+    // Mặc định: Tạo bài Test Tổng Hợp theo đúng số câu người dùng chọn (hoặc Tất cả từ đang chọn)
+    pool.slice(0, desiredCount).forEach((v, idx) => {
       const mod = idx % 4;
       const fullSent =
         v.quoteFromBook && v.quoteFromBook.length > 3
@@ -1430,7 +1435,7 @@ export default function TopicVocabStudioPage() {
     });
 
     return questions;
-  }, [activeDeck, scopedItems, selectedBatchKey, selectedLessonBatches.length, aiPracticeCache, selectedLanguage]);
+  }, [activeDeck, scopedItems, selectedBatchKey, selectedLessonBatches.length, testQuestionCount, aiPracticeCache, selectedLanguage]);
 
   // Per-question countdown timer effect:
   // Mỗi câu có thời gian đếm ngược riêng (VD: 15s / 20s / 30s).
@@ -2686,6 +2691,53 @@ export default function TopicVocabStudioPage() {
                     Ghép nghĩa, Điền từ vào câu đúng nghĩa, Nghe giọng chuẩn ({voiceAccent}) &amp; Tự gõ từ vựng
                   </strong>
                 </p>
+              </div>
+
+              {/* Chọn số lượng câu hỏi cho bài test */}
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#C8B6FF]">
+                  Số lượng câu hỏi muốn làm (tối đa {scopedItems.length} từ đang chọn)
+                </div>
+                <div className="inline-flex flex-wrap items-center justify-center rounded-xl border-2 border-[#3A3832] bg-[#141413] p-1.5 gap-1.5">
+                  {[
+                    { label: "10 câu", val: 10 as number | "all" },
+                    { label: "20 câu", val: 20 as number | "all" },
+                    { label: "30 câu", val: 30 as number | "all" },
+                    { label: "50 câu", val: 50 as number | "all" },
+                    { label: `Tất cả (${scopedItems.length})`, val: "all" as number | "all" },
+                  ].map((opt) => (
+                    <button
+                      key={String(opt.val)}
+                      type="button"
+                      onClick={() => setTestQuestionCount(opt.val)}
+                      className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+                        testQuestionCount === opt.val
+                          ? "border-2 border-[#F5EFE6] bg-[#C8B6FF] text-[#141413] shadow-[2px_2px_0_0_#F5EFE6]"
+                          : "text-[#B8B2A6] hover:text-[#F5EFE6]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1 pl-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, scopedItems.length)}
+                      value={testQuestionCount === "all" ? "" : testQuestionCount}
+                      onChange={(e) => {
+                        const n = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(n) && n > 0) {
+                          setTestQuestionCount(Math.min(scopedItems.length, n));
+                        } else if (!e.target.value) {
+                          setTestQuestionCount("all");
+                        }
+                      }}
+                      placeholder="Tự nhập..."
+                      className="w-24 rounded-lg border border-[#3A3832] bg-[#1D1C19] px-2.5 py-1.5 text-xs font-bold text-[#F5EFE6] placeholder:text-[#8E887D] focus:border-[#C8B6FF] focus:outline-none"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Chọn thời gian cho MỖI CÂU HỎI */}
