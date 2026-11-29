@@ -1300,13 +1300,10 @@ export default function TopicVocabStudioPage() {
     const questions: UnifiedTopicTestQuestion[] = [];
     const usedWords = new Set<string>();
 
-    // Helper: Câu hỏi Full Điền Từ (gõ nguyên từ / cụm collocation theo nghĩa + câu ngữ cảnh khuyết)
+    // Helper: Câu hỏi Full Điền Từ (Nhìn nghĩa tiếng Việt -> Gõ từ/cụm từ tiếng Anh/ngoại ngữ)
     const pushFullFillQuestionForItem = (v: VocabularyItem, idx: number) => {
       const fullSent =
         v.quoteFromBook && v.quoteFromBook.length > 3 ? v.quoteFromBook : "";
-      const reg = new RegExp(escapeRegex(v.word), "i");
-      const blanked =
-        fullSent && reg.test(fullSent) ? fullSent.replace(reg, "_____") : "";
       const wordCount = v.word.trim().split(/\s+/).length;
       const wordCountHint =
         wordCount > 1 ? `Cụm ${wordCount} từ • ` : "";
@@ -1314,11 +1311,9 @@ export default function TopicVocabStudioPage() {
       questions.push({
         id: `q-ffill-${idx + 1}-${v.id}`,
         skillType: "word_fill",
-        skillLabel: "Full Điền Từ (Active Recall)",
-        promptTitle: blanked
-          ? `${blanked}`
-          : `Nhập từ/cụm từ (${selectedLanguage}) có nghĩa: "${v.vietnameseMeaning}"`,
-        subHint: `Nghĩa: "${v.vietnameseMeaning}" • ${v.partOfSpeech} • ${wordCountHint}Gợi ý đầu: "${v.word[0]}..." (${v.word.length} ký tự)`,
+        skillLabel: `Điền Từ (Việt → ${selectedLanguage})`,
+        promptTitle: `Nhập từ/cụm từ (${selectedLanguage}) có nghĩa: "${v.vietnameseMeaning}"`,
+        subHint: `Từ loại: ${v.partOfSpeech} • ${wordCountHint}Gợi ý đầu: "${v.word[0]}..." (${v.word.length} ký tự)`,
         ipaHint: v.ipa,
         synonymHint: (v.synonyms || []).slice(0, 2).join(", "),
         antonymHint: (v.antonyms || []).slice(0, 2).join(", "),
@@ -1326,7 +1321,7 @@ export default function TopicVocabStudioPage() {
         fullSentenceAudio: fullSent || v.word,
         correctAnswer: v.word,
         explanation: `Đáp án chuẩn: "${v.word}" (${v.ipa}) = ${v.vietnameseMeaning}.${
-          fullSent ? ` Câu hoàn chỉnh: "${fullSent}"` : ""
+          fullSent ? ` Ví dụ: "${fullSent}"` : ""
         }`,
       });
     };
@@ -2835,7 +2830,7 @@ export default function TopicVocabStudioPage() {
                     <>
                       Rèn phản xạ nhớ sâu 100%:{" "}
                       <strong className="text-[#F5EFE6]">
-                        Tự gõ chính xác từ vựng &amp; cụm collocation dựa theo nghĩa và câu ngữ cảnh
+                        Nhìn nghĩa tiếng Việt và tự gõ chính xác từ vựng / cụm collocation ({selectedLanguage})
                       </strong>
                     </>
                   ) : testStyle === "synonyms" ? (
@@ -2871,7 +2866,7 @@ export default function TopicVocabStudioPage() {
                     {
                       id: "full_fill" as const,
                       label: "2. Full Điền Từ",
-                      sub: "100% tự gõ từ / cụm",
+                      sub: `Nghĩa Việt → Gõ ${selectedLanguage}`,
                     },
                     {
                       id: "synonyms" as const,
