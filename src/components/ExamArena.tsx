@@ -1109,7 +1109,7 @@ export default function ExamArena({
                               size="sm"
                               accentColor="amber"
                               options={[
-                                { value: "all", label: "Tất cả (Tối đa ~50 câu)" },
+                                { value: "all", label: "Tất cả (Khai thác tối đa)" },
                                 { value: "10", label: "10 câu" },
                                 { value: "20", label: "20 câu" },
                                 { value: "30", label: "30 câu" },

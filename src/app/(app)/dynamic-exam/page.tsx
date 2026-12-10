@@ -347,13 +347,13 @@ export default function DynamicExamPage() {
         sections.push(
           `=== TÀI LIỆU TẢI LÊN (${uploadedFileName || "Tệp người dùng"}) ===\n${extractedFileText
             .trim()
-            .slice(0, 55000)}`
+            .slice(0, 80000)}`
         );
       }
 
       if (pastedText.trim()) {
         sections.push(
-          `=== NỘI DUNG NGƯỜI HỌC DÁN THÊM ===\n${pastedText.trim().slice(0, 12000)}`
+          `=== NỘI DUNG NGƯỜI HỌC DÁN THÊM ===\n${pastedText.trim().slice(0, 65000)}`
         );
       }
 
@@ -891,7 +891,7 @@ export default function DynamicExamPage() {
                         {
                           value: "all",
                           label: "Tất cả (Khai thác tối đa)",
-                          subLabel: "AI đọc toàn bộ file, tạo tối đa ~35–55 câu",
+                          subLabel: "Lấy ĐỦ 100% câu hỏi có sẵn hoặc khai thác toàn bộ file",
                         },
                         { value: "10", label: "10 câu hỏi" },
                         { value: "20", label: "20 câu hỏi" },

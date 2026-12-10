@@ -351,7 +351,7 @@ ${blueprint}`;
   // IMPORTANT: Do NOT set max_tokens on Groq Free Tier because Groq checks (max_tokens <= 1000 OTPM) upfront when max_tokens is specified!
   // Omitting max_tokens on Groq allows openai/gpt-oss-120b and gpt-oss-20b to stream 4,500+ tokens without 429 OTPM errors.
   if (!isGroq) {
-    bodyPayload.max_tokens = 8000;
+    bodyPayload.max_tokens = 12000;
   }
 
   if (isGroq && params.model.toLowerCase().includes("qwen")) {
@@ -362,8 +362,8 @@ ${blueprint}`;
     bodyPayload.response_format = { type: "json_object" };
   }
 
-  // Per-provider attempt timeout: fail over quickly on stalled providers so request stays well within HTTP timeout
-  const timeoutMs = hasVisionPayload ? 35_000 : 16_000;
+  // Per-provider attempt timeout: allow enough time for structured 10-20 question JSON generation while failing over promptly on dead hosts
+  const timeoutMs = hasVisionPayload ? 38_000 : isGroq ? 22_000 : 28_000;
   const attemptController = new AbortController();
   const attemptTimer = setTimeout(() => attemptController.abort(), timeoutMs);
 
@@ -574,7 +574,7 @@ function getClient(customApiKey?: string, masterApiKey?: string): GoogleGenAI {
               ) {
                 delete (clonedConfig as Record<string, unknown>).thinkingConfig;
               }
-              const geminiTimeoutMs = hasImages ? 35_000 : 22_000;
+              const geminiTimeoutMs = hasImages ? 38_000 : 32_000;
               const res = await withRaceTimeout(
                 genFn({
                   ...params,
@@ -2147,7 +2147,8 @@ const CUSTOM_EXAM_SCHEMA: Schema = {
     examTitle: { type: Type.STRING },
     quizQuestions: {
       type: Type.ARRAY,
-      description: "8-10 câu hỏi trắc nghiệm mới đa dạng (từ vựng, ngữ pháp, tình huống đọc hiểu).",
+      description:
+        "Danh sách ĐẦY ĐỦ các câu hỏi trắc nghiệm theo đúng số lượng yêu cầu trong prompt (nếu chế độ Khai thác tối đa hoặc trích xuất đề có sẵn thì lấy ĐỦ 100% tất cả các câu, tuyệt đối không giới hạn ở 10 câu).",
       items: {
         type: Type.OBJECT,
         properties: {
@@ -2174,7 +2175,8 @@ const CUSTOM_EXAM_SCHEMA: Schema = {
     },
     clozeQuestions: {
       type: Type.ARRAY,
-      description: "5-6 câu điền từ mới (dùng _____ cho chỗ trống).",
+      description:
+        "Danh sách các câu điền từ theo đúng số lượng yêu cầu trong prompt (dùng _____ cho chỗ trống; có thể để mảng rỗng [] nếu toàn bộ câu hỏi trong đoạn đều là trắc nghiệm A/B/C/D).",
       items: {
         type: Type.OBJECT,
         properties: {
@@ -2201,7 +2203,8 @@ const CUSTOM_EXAM_SCHEMA: Schema = {
     },
     translationChallenges: {
       type: Type.ARRAY,
-      description: "3-4 câu thử thách dịch thuật sát với từ vựng và cấu trúc ngữ pháp vừa học.",
+      description:
+        "Danh sách các câu thử thách dịch thuật theo đúng yêu cầu trong prompt (có thể để mảng rỗng [] nếu người dùng chỉ trích xuất đề trắc nghiệm/điền từ có sẵn).",
       items: {
         type: Type.OBJECT,
         properties: {
@@ -2226,6 +2229,208 @@ const CUSTOM_EXAM_SCHEMA: Schema = {
   required: ["examTitle", "quizQuestions", "clozeQuestions", "translationChallenges"],
 };
 
+/**
+ * Tách danh sách các câu hỏi đánh số sẵn (VD: "Câu 1...", "**Câu 15 (...):**", "Question 1...", "1. ... A. ... B. ...")
+ * từ văn bản người học tải lên hoặc dán vào, đảm bảo chế độ "Tất cả (Khai thác tối đa)" lấy ĐỦ 100% không sót câu nào.
+ */
+function extractExplicitQuestionBlocks(rawText: string): string[] {
+  // Bỏ các dòng tiêu đề phân tách hệ thống "=== ... ===" để không dính vào nội dung câu cuối
+  const cleaned = rawText
+    .replace(/\\_/g, "_")
+    .replace(/\r\n/g, "\n")
+    .replace(/^===[^\n]*===\s*$/gm, "")
+    .trim();
+  if (!cleaned) return [];
+
+  // 1. Ưu tiên nhận diện nhãn tường minh: Câu 1 / **Câu 15 (...):** / Question 1 / Q1 (cả đầu dòng lẫn dán liền dòng có **)
+  const headerRegex =
+    /(?:^|\n)[ \t]*(\*{0,2}(?:Câu|Question|Q)\s*\d{1,3}\b[\s.:\-)（(])|(\*{2}\s*(?:Câu|Question)\s*\d{1,3}\b[\s.:\-)（(])/gi;
+  const keywordStarts: number[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = headerRegex.exec(cleaned)) !== null) {
+    const token = match[1] || match[2] || match[0];
+    const idx = match.index + match[0].lastIndexOf(token);
+    if (keywordStarts.length === 0 || idx > keywordStarts[keywordStarts.length - 1] + 10) {
+      keywordStarts.push(idx);
+    }
+  }
+
+  if (keywordStarts.length >= 2) {
+    const blocks: string[] = [];
+    for (let i = 0; i < keywordStarts.length; i++) {
+      const start = keywordStarts[i];
+      const end = i + 1 < keywordStarts.length ? keywordStarts[i + 1] : cleaned.length;
+      const slice = cleaned.slice(start, end).trim();
+      if (slice.length >= 12) blocks.push(slice);
+    }
+    if (blocks.length >= 2) return blocks;
+  }
+
+  // 2. Dự phòng: nhận diện đánh số đầu dòng "1. ...", "2) ...", "**3.** ..." kèm phương án A./B. hoặc chỗ trống ___
+  const numberedLineRegex = /(?:^|\n)[ \t]*(\*{0,2}\d{1,3}\*{0,2}[.)]\s+\S)/g;
+  const numStarts: number[] = [];
+  while ((match = numberedLineRegex.exec(cleaned)) !== null) {
+    const token = match[1];
+    const idx = match.index + match[0].lastIndexOf(token);
+    if (numStarts.length === 0 || idx > numStarts[numStarts.length - 1] + 10) {
+      numStarts.push(idx);
+    }
+  }
+
+  if (numStarts.length >= 2) {
+    const candidateBlocks: string[] = [];
+    for (let i = 0; i < numStarts.length; i++) {
+      const start = numStarts[i];
+      const end = i + 1 < numStarts.length ? numStarts[i + 1] : cleaned.length;
+      const slice = cleaned.slice(start, end).trim();
+      if (slice.length >= 12) candidateBlocks.push(slice);
+    }
+    const looksLikeQuestionsCount = candidateBlocks.filter(
+      (b) =>
+        /(?:^|\s)[A-D][.)]\s+\S/.test(b) ||
+        /_{2,}/.test(b) ||
+        /\?/.test(b)
+    ).length;
+    if (
+      candidateBlocks.length >= 2 &&
+      looksLikeQuestionsCount >= Math.ceil(candidateBlocks.length * 0.6)
+    ) {
+      return candidateBlocks;
+    }
+  }
+
+  return [];
+}
+
+function splitPlainTextIntoChunks(text: string, maxCharsPerChunk = 7500): string[] {
+  const cleaned = text.replace(/\\_/g, "_").trim();
+  if (cleaned.length <= maxCharsPerChunk) return [cleaned];
+
+  const paragraphs = cleaned.split(/\n{2,}/);
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const para of paragraphs) {
+    if (!para.trim()) continue;
+    if ((current + "\n\n" + para).length <= maxCharsPerChunk) {
+      current = current ? `${current}\n\n${para}` : para;
+    } else {
+      if (current) chunks.push(current);
+      if (para.length <= maxCharsPerChunk) {
+        current = para;
+      } else {
+        for (let i = 0; i < para.length; i += maxCharsPerChunk) {
+          chunks.push(para.slice(i, i + maxCharsPerChunk));
+        }
+        current = "";
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 6);
+}
+
+function cleanOptionLabelPrefix(opt: string): string {
+  return opt
+    .trim()
+    .replace(/^(?:\*{0,2})[A-Da-d][.):\-]\s*(?:\*{0,2})\s*/, "")
+    .trim();
+}
+
+function sanitizeAndNormalizeExamBatch(
+  parsedExam: any,
+  preserveUserQuestions: boolean
+): {
+  examTitle: string;
+  quizQuestions: any[];
+  clozeQuestions: any[];
+  translationChallenges: any[];
+} {
+  const quizQuestions = Array.isArray(parsedExam?.quizQuestions)
+    ? parsedExam.quizQuestions
+        .map((q: any) => {
+          const questionText = String(q?.question || "")
+            .replace(/\\_/g, "_")
+            .trim();
+          const rawOpts = Array.isArray(q?.options) ? q.options : [];
+          const cleanedOpts = rawOpts
+            .map((o: any) => cleanOptionLabelPrefix(String(o ?? "")))
+            .filter((o: string) => o.length > 0);
+          let idx = Number(q?.correctIndex);
+          // Nếu AI lỡ trả 1..4 cho mảng 4 phần tử mà vượt biên thì kéo về 0..N-1
+          if (Number.isInteger(idx) && idx === cleanedOpts.length && cleanedOpts.length > 0) {
+            idx = cleanedOpts.length - 1;
+          }
+          if (!Number.isInteger(idx) || idx < 0 || idx >= cleanedOpts.length) {
+            idx = 0;
+          }
+          return {
+            ...q,
+            question: questionText,
+            options: cleanedOpts,
+            correctIndex: idx,
+          };
+        })
+        .filter((q: any) => {
+          if (!q.question || q.options.length < 2) return false;
+          if (!preserveUserQuestions) {
+            if (isPassageDependentQuestion(q.question)) return false;
+            const normalized = q.options.map((o: string) => o.toLowerCase());
+            if (new Set(normalized).size !== normalized.length) return false;
+          }
+          return true;
+        })
+    : [];
+
+  const clozeQuestions = Array.isArray(parsedExam?.clozeQuestions)
+    ? parsedExam.clozeQuestions
+        .map((c: any) => ({
+          ...c,
+          sentenceWithBlank: String(c?.sentenceWithBlank || "")
+            .replace(/\\_/g, "_")
+            .trim(),
+          answer: String(c?.answer || "").trim(),
+        }))
+        .filter(
+          (c: any) =>
+            c.sentenceWithBlank.length > 0 &&
+            c.answer.length > 0 &&
+            (preserveUserQuestions || !isPassageDependentQuestion(c.sentenceWithBlank))
+        )
+    : [];
+
+  const translationChallenges = Array.isArray(parsedExam?.translationChallenges)
+    ? parsedExam.translationChallenges.filter(
+        (t: any) => String(t?.originalSentence || "").trim().length > 0
+      )
+    : [];
+
+  return {
+    examTitle: String(parsedExam?.examTitle || ""),
+    quizQuestions,
+    clozeQuestions,
+    translationChallenges,
+  };
+}
+
+async function runWithConcurrencyLimit<T>(
+  tasks: Array<() => Promise<T>>,
+  concurrency = 3
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < tasks.length) {
+      const cur = nextIdx++;
+      results[cur] = await tasks[cur]();
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker())
+  );
+  return results;
+}
+
 export async function generateCustomExamWithAI(params: {
   courseTitle: string;
   scopeTitle: string;
@@ -2239,89 +2444,288 @@ export async function generateCustomExamWithAI(params: {
   const ai = getClient(params.apiKey, params.masterApiKey);
   const modelName = params.model || "gemini-2.5-flash";
 
-  let countInstruction: string;
-  if (params.targetQuestionCount === "all") {
-    countInstruction = `🎯 CHẾ ĐỘ KHAI THÁC TỐI ĐA (TẤT CẢ CÂU HỎI TRONG TÀI LIỆU):
-- Hãy trích xuất và chuyển hóa TOÀN BỘ các câu hỏi, bài tập, điểm từ vựng và cấu trúc ngữ pháp quan trọng có trong tài liệu (mục tiêu từ 35 đến 55 câu tổng cộng, tùy dung lượng tài liệu — KHÔNG bỏ sót câu hỏi có sẵn trong file nếu câu hỏi đó độc lập).
-- Phân bổ linh hoạt:
-  1. quizQuestions (20–35 câu trắc nghiệm): Trích xuất tối đa câu hỏi trắc nghiệm từ file + tạo thêm câu hỏi Từ vựng & Ngữ pháp bao phủ toàn bộ tài liệu.
-  2. clozeQuestions (10–15 câu điền từ): Các câu điền từ độc lập (dùng _____ cho chỗ trống).
-  3. translationChallenges (4–8 câu dịch thuật): Các câu hoàn chỉnh tiêu biểu trong tài liệu để người học dịch.`;
-  } else {
-    const total = Math.max(
-      5,
-      Math.min(60, Number(params.targetQuestionCount) || 20)
-    );
-    const quizCount = Math.max(3, Math.round(total * 0.55));
-    const clozeCount = Math.max(1, Math.round(total * 0.3));
-    const transCount = Math.max(0, total - quizCount - clozeCount);
-    countInstruction = `🎯 SỐ LƯỢNG CÂU HỎI MỤC TIÊU: ĐÚNG ${total} CÂU TỔNG CỘNG (trừ khi yêu cầu tùy chỉnh bên dưới chỉ định phân bổ khác):
-  1. quizQuestions (${quizCount} câu trắc nghiệm): KIỂM TRA TỪ VỰNG (nghĩa, phiên âm, collocation, cách dùng từ, từ loại), NGỮ PHÁP (cấu trúc câu, sắp xếp từ, điền từ đúng ngữ pháp) hoặc kiến thức trọng tâm trong tài liệu.
-  2. clozeQuestions (${clozeCount} câu điền từ): Tạo các câu ứng dụng độc lập (dùng _____ cho chỗ trống) yêu cầu điền đúng từ vựng hoặc điểm ngữ pháp.
-  3. translationChallenges (${transCount} câu dịch thuật): Các câu hoàn chỉnh vận dụng từ vựng và ngữ pháp để người học dịch và được AI chấm điểm độ gần đúng.`;
-  }
+  const fullNormalizedInput = params.scannedContentAndVocab
+    .replace(/\\_/g, "_")
+    .slice(0, 90000);
+
+  // Tách riêng phần kiến thức bài học kết hợp (nếu có) để không trộn lẫn khi đếm số câu hỏi gốc trong tài liệu
+  const lessonSectionMarker = "=== KIẾN THỨC TỪ CÁC BÀI HỌC ĐÃ CHỌN";
+  const markerPos = fullNormalizedInput.indexOf(lessonSectionMarker);
+  const primaryDocText =
+    markerPos !== -1
+      ? fullNormalizedInput.slice(0, markerPos).trim()
+      : fullNormalizedInput.trim();
+  const lessonBonusText =
+    markerPos !== -1 ? fullNormalizedInput.slice(markerPos).trim() : "";
+
+  const explicitBlocks = extractExplicitQuestionBlocks(primaryDocText);
 
   const customFocusBlock = params.customPrompt?.trim()
-    ? `\n🎯 YÊU CẦU TÙY CHỈNH TỪ NGƯỜI HỌC (ƯU TIÊN TUYỆT ĐỐI):\n"${params.customPrompt.trim()}"\n-> Hãy điều chỉnh trọng tâm nội dung, mức độ khó, phân bổ số lượng câu hỏi (trắc nghiệm / điền từ / dịch thuật) bám sát tối đa yêu cầu này. Nếu người học chỉ muốn một loại câu hỏi cụ thể (ví dụ chỉ ngữ pháp, chỉ từ vựng, hoặc không muốn dịch thuật), hãy ưu tiên điều chỉnh nội dung các mảng cho phù hợp (có thể để mảng không cần thiết là mảng rỗng []).\n`
+    ? `\n🎯 YÊU CẦU TÙY CHỈNH TỪ NGƯỜI HỌC (ƯU TIÊN TUYỆT ĐỐI):\n"${params.customPrompt.trim()}"\n-> Hãy bám sát tối đa yêu cầu này (có thể để mảng không cần thiết là mảng rỗng []).\n`
     : "";
 
-  const prompt = `Bạn là Giám khảo Ra Đề Thi Ngôn Ngữ (AI Exam Generator).
-Dựa trên dữ liệu văn bản đã quét (scanned data), từ vựng và ngữ pháp của "${params.scopeTitle}" trong khóa học "${params.courseTitle}", hãy sinh ra một ĐỀ THI KIỂM TRA MỚI TINH để người học làm bài kiểm tra.
-${customFocusBlock}
-QUY TẮC BẮT BUỘC:
-- KHAI THÁC & HỌC HỎI TỪ TÀI LIỆU THẬT: Ưu tiên trích xuất và biến tấu từ các bài tập Từ vựng / Collocation / Ngữ pháp / kiến thức cốt lõi có sẵn trong văn bản để giữ đúng văn phong và trình độ tài liệu.
-- 🚫 CẤM TUYỆT ĐỐI CÂU HỎI PHỤ THUỘC ĐOẠN TRÍCH / BÀI ĐỌC / BÀI NGHE / HÌNH ẢNH MÀ KHÔNG ĐÍNH KÈM: Mọi câu hỏi PHẢI ĐỘC LẬP 100% (self-contained), tuyệt đối KHÔNG hỏi "Theo đoạn văn...", "According to the passage...", "Trong đoạn hội thoại...", "Look at the diagram/picture/table...", "Listen to the audio..." vì người thi không có đoạn văn gốc trên màn hình!
-- ✅ KIỂM DUYỆT ĐỘ CHÍNH XÁC TUYỆT ĐỐI — CHỈ ĐÚNG DUY NHẤT 1 ĐÁP ÁN (CỰC KỲ QUAN TRỌNG):
-  + Trước khi xuất JSON, hãy TỰ KIỂM TRA LẠI TỪNG CÂU TRẮC NGHIỆM: phải có **4 phương án khác nhau hoàn toàn**, **CHỈ CÓ DUY NHẤT 1 PHƯƠNG ÁN ĐÚNG**, và **CẢ 3 PHƯƠNG ÁN CÒN LẠI PHẢI SAI RÕ RÀNG 100%**.
-  + CẤM TUYỆT ĐỐI lỗi có 2–3 đáp án cùng đúng (ví dụ: hỏi "chọn động từ trạng thái (state verb)" mà trong 4 lựa chọn lại có cả "know", "believe", "love" đều là state verb!). Nếu hỏi loại từ/đặc điểm nào, 3 phương án nhiễu BẮT BUỘC phải thuộc loại đối lập.
-  + Ưu tiên đặt câu hỏi trong **ngữ cảnh câu hoàn chỉnh có chỗ trống** (ví dụ: "I _____ him since 2015." -> A. know / B. am knowing / C. have known / D. was knowing) thay vì hỏi định nghĩa rời rạc dễ gây nhầm lẫn nhiều đáp án đúng.
-  + Phân bổ đều vị trí đáp án đúng \`correctIndex\` ngẫu nhiên giữa 0, 1, 2, 3 (không để dồn vào đáp án A).
-  + Đảm bảo \`correctIndex\` khớp chính xác 100% với nội dung giải thích trong \`explanation\`.
-- 🇻🇳 GIẢI THÍCH ĐÁP ÁN CHI TIẾT BẰNG TIẾNG VIỆT (BẮT BUỘC): Mỗi mục "explanation" PHẢI viết hoàn toàn bằng tiếng Việt rõ ràng, chính xác tuyệt đối, gồm đủ 3 ý ngắn gọn: (1) Vì sao đáp án đúng (nghĩa tiếng Việt / công thức ngữ pháp / collocation), (2) Dịch nghĩa chính xác câu hỏi trong đề sang tiếng Việt (CHỈ dịch đúng câu trong đề, không bịa thêm câu không có trong đề), (3) Với câu trắc nghiệm, chỉ ra chính xác vì sao từng phương án nhiễu còn lại sai.
-${countInstruction}
+  const runSingleExamGenerationCall = async (opts: {
+    chunkText: string;
+    countInstruction: string;
+    isExactExtraction: boolean;
+  }) => {
+    const modeHeader = opts.isExactExtraction
+      ? `Bạn là Chuyên gia Chuyển hóa & Giải chi tiết Đề thi Ngôn ngữ Chính xác 100% (Lossless Exam Extractor & Solver).
+Nhiệm vụ của bạn là TRÍCH XUẤT ĐẦY ĐỦ 100% TẤT CẢ CÁC CÂU HỎI CÓ SẴN trong đoạn dữ liệu bên dưới (KHÔNG ĐƯỢC BỎ SÓT, KHÔNG ĐƯỢC TÓM LƯỢC, KHÔNG ĐƯỢC GỘP BỚT DÙ CHỈ 1 CÂU!), đồng thời giải đúng đáp án và viết lời giải tiếng Việt rõ ràng cho từng câu.`
+      : `Bạn là Giám khảo Ra Đề Thi Ngôn Ngữ (AI Exam Generator).
+Dựa trên dữ liệu văn bản, từ vựng và ngữ pháp của "${params.scopeTitle}" trong khóa học "${params.courseTitle}", hãy sinh ra bộ câu hỏi kiểm tra chất lượng cao.`;
 
-DỮ LIỆU ĐÃ QUÉT & TỪ VỰNG:
+    const rulesBlock = opts.isExactExtraction
+      ? `QUY TẮC BẢO TOÀN ĐỀ GỐC BẮT BUỘC (1:1 LOSSLESS):
+- 🚨 BẢO TOÀN ĐỦ SỐ LƯỢNG 100%: Đoạn dữ liệu có bao nhiêu câu hỏi thì PHẢI xuất ra ĐỦ bấy nhiêu câu theo đúng thứ tự từ đầu đến cuối. TUYỆT ĐỐI KHÔNG dừng ở 10 câu!
+- GIỮ NGUYÊN NỘI DUNG CÂU HỎI & ĐÁP ÁN GỐC:
+  + Nếu câu gốc có các phương án A/B/C/D -> đưa vào \`quizQuestions\`, giữ nguyên câu dẫn (dùng \`_____\` cho chỗ trống; bỏ nhãn "Câu 1:", "**Câu 15...:**" ở đầu chuỗi \`question\` để hiển thị sạch đẹp, hoặc giữ ghi chú ngữ pháp trong ngoặc nếu hữu ích), giữ nguyên 4 lựa chọn trong mảng \`options\` (KHÔNG ghi lặp tiền tố "A. ", "B. ", "C. ", "D. " bên trong từng phần tử của \`options\`), và xác định thật chính xác \`correctIndex\` (0=A, 1=B, 2=C, 3=D).
+  + Nếu câu gốc là câu điền từ vào chỗ trống nhưng KHÔNG có phương án A/B/C/D -> đưa vào \`clozeQuestions\`.
+  + Nếu câu gốc yêu cầu dịch câu -> đưa vào \`translationChallenges\`.
+  + Nếu toàn bộ các câu trong đoạn đều là trắc nghiệm A/B/C/D -> để \`clozeQuestions: []\` và \`translationChallenges: []\` (không tự bịa thêm câu ngoài lề trừ khi người học yêu cầu).
+- 🇻🇳 GIẢI THÍCH BẰNG TIẾNG VIỆT SÚC TÍCH & CHUẨN XÁC: Mỗi mục \`explanation\` viết bằng tiếng Việt rõ ràng (2–3 câu gọn, đủ ý): (1) Quy tắc ngữ pháp / nghĩa từ vựng giúp chọn đáp án đúng, (2) Dịch nghĩa câu hoàn chỉnh sang tiếng Việt, (3) Vì sao các phương án nhiễu sai.`
+      : `QUY TẮC BẮT BUỘC:
+- KHAI THÁC TỪ TÀI LIỆU THẬT: Trích xuất và thiết kế câu hỏi bao phủ toàn bộ các điểm Từ vựng / Collocation / Ngữ pháp / kiến thức cốt lõi trong đoạn văn bản.
+- 🚫 CẤM CÂU HỎI PHỤ THUỘC ĐOẠN TRÍCH KHÔNG ĐÍNH KÈM: Mọi câu hỏi PHẢI ĐỘC LẬP 100% (self-contained), không hỏi "Theo đoạn văn...", "According to the passage...", "Look at the diagram...", "Listen to the audio...".
+- ✅ CHỈ ĐÚNG DUY NHẤT 1 ĐÁP ÁN: Mỗi câu trắc nghiệm phải có 4 phương án khác nhau (không ghi tiền tố "A. ", "B. " trong chuỗi option), CHỈ 1 phương án đúng và 3 phương án còn lại sai rõ ràng 100%. Phân bổ đều \`correctIndex\` (0, 1, 2, 3) và khớp 100% với \`explanation\`.
+- 🇻🇳 GIẢI THÍCH TIẾNG VIỆT CHI TIẾT: Mỗi \`explanation\` viết hoàn toàn bằng tiếng Việt gồm: (1) Vì sao đáp án đúng (nghĩa / công thức ngữ pháp), (2) Dịch nghĩa câu hỏi sang tiếng Việt, (3) Vì sao các phương án nhiễu sai.`;
+
+    const prompt = `${modeHeader}
+${customFocusBlock}
+${rulesBlock}
+
+${opts.countInstruction}
+
+DỮ LIỆU TÀI LIỆU:
 """
-${params.scannedContentAndVocab.slice(0, 70000)}
+${opts.chunkText}
 """`;
 
-  const response = await ai.models.generateContent({
-    model: modelName,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: CUSTOM_EXAM_SCHEMA,
-      temperature: 0.25,
-      thinkingConfig: { thinkingBudget: 2048 },
-    },
+    const response = await ai.models.generateContent({
+      model: modelName,
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: CUSTOM_EXAM_SCHEMA,
+        temperature: opts.isExactExtraction ? 0.15 : 0.25,
+        maxOutputTokens: 16384,
+        thinkingConfig: { thinkingBudget: 1024 },
+      },
+    });
+
+    if (!response.text) {
+      throw new Error("Không thể tạo đề thi mới.");
+    }
+    return sanitizeAndNormalizeExamBatch(
+      JSON.parse(response.text),
+      opts.isExactExtraction
+    );
+  };
+
+  // =========================================================================
+  // TRƯỜNG HỢP 1: Tài liệu có sẵn danh sách câu hỏi đánh số (VD: 15 câu trắc nghiệm)
+  // =========================================================================
+  if (explicitBlocks.length >= 2) {
+    const blocksToProcess =
+      params.targetQuestionCount === "all"
+        ? explicitBlocks.slice(0, 80)
+        : explicitBlocks.slice(
+            0,
+            Math.max(5, Math.min(80, Number(params.targetQuestionCount) || 20))
+          );
+
+    // Chia mỗi mẻ tối đa 8 câu để AI luôn lấy ĐỦ 100% (8/8, 7/7 -> 15/15), không bao giờ bị hụt token hay cắt cụt trên Groq/Gemini
+    const BATCH_SIZE = 8;
+    const blockBatches: string[][] = [];
+    for (let i = 0; i < blocksToProcess.length; i += BATCH_SIZE) {
+      blockBatches.push(blocksToProcess.slice(i, i + BATCH_SIZE));
+    }
+
+    const batchTasks = blockBatches.map((batch, bIdx) => () => {
+      const numberedBatchText = batch
+        .map(
+          (b, idx) =>
+            `[MỤC CÂU HỎI GỐC #${bIdx * BATCH_SIZE + idx + 1}]\n${b}`
+        )
+        .join("\n\n");
+
+      return runSingleExamGenerationCall({
+        chunkText: numberedBatchText,
+        isExactExtraction: true,
+        countInstruction: `🎯 YÊU CẦU SỐ LƯỢNG BẮT BUỘC TUYỆT ĐỐI CHO MẺ NÀY:
+- Trong dữ liệu bên dưới có ĐÚNG ${batch.length} mục câu hỏi gốc (từ #${
+          bIdx * BATCH_SIZE + 1
+        } đến #${bIdx * BATCH_SIZE + batch.length}).
+- Bạn BẮT BUỘC phải xuất ra ĐỦ ${batch.length}/${
+          batch.length
+        } câu hỏi tương ứng (tổng số phần tử của quizQuestions + clozeQuestions + translationChallenges PHẢI BẰNG ĐÚNG ${
+          batch.length
+        }). KHÔNG ĐƯỢC BỎ SÓT BẤT KỲ MỤC NÀO!`,
+      });
+    });
+
+    // Nếu người dùng chọn số lượng lớn hơn số câu có sẵn (VD có 10 câu sẵn nhưng chọn tạo 20 câu) hoặc có bật gộp kiến thức bài học
+    const remainingToGenerate =
+      params.targetQuestionCount !== "all"
+        ? Math.max(
+            0,
+            (Number(params.targetQuestionCount) || 20) - blocksToProcess.length
+          )
+        : lessonBonusText
+        ? 10
+        : 0;
+
+    if (remainingToGenerate > 0 && (lessonBonusText || primaryDocText)) {
+      const quizExtra = Math.max(2, Math.round(remainingToGenerate * 0.6));
+      const clozeExtra = Math.max(1, remainingToGenerate - quizExtra);
+      batchTasks.push(() =>
+        runSingleExamGenerationCall({
+          chunkText: (lessonBonusText || primaryDocText).slice(0, 8500),
+          isExactExtraction: false,
+          countInstruction: `🎯 TẠO BỔ SUNG ĐÚNG ${remainingToGenerate} CÂU HỎI MỚI (không trùng với các câu đã có): gồm ${quizExtra} quizQuestions và ${clozeExtra} clozeQuestions (translationChallenges: []).`,
+        })
+      );
+    }
+
+    const batchResults = await runWithConcurrencyLimit(batchTasks, 3);
+    const mergedQuiz = batchResults.flatMap((r) => r.quizQuestions).map((q, i) => ({
+      ...q,
+      id: `q-${i + 1}`,
+    }));
+    const mergedCloze = batchResults.flatMap((r) => r.clozeQuestions).map((c, i) => ({
+      ...c,
+      id: `c-${i + 1}`,
+    }));
+    const mergedTrans = batchResults
+      .flatMap((r) => r.translationChallenges)
+      .map((t, i) => ({
+        ...t,
+        id: `t-${i + 1}`,
+      }));
+
+    return {
+      examTitle:
+        batchResults.find((r) => r.examTitle)?.examTitle ||
+        `Đề Kiểm Tra: ${params.scopeTitle}`,
+      quizQuestions: mergedQuiz,
+      clozeQuestions: mergedCloze,
+      translationChallenges: mergedTrans,
+    };
+  }
+
+  // =========================================================================
+  // TRƯỜNG HỢP 2: Tài liệu là văn bản lý thuyết / bài đọc / ghi chú từ vựng
+  // =========================================================================
+  const textChunks = splitPlainTextIntoChunks(fullNormalizedInput, 7500);
+
+  if (params.targetQuestionCount === "all") {
+    // Chia thành nhiều mẻ song song để khai thác trọn vẹn toàn bộ văn bản (30–50+ câu) mà không bao giờ dừng ở 10 câu
+    const effectiveChunks =
+      textChunks.length >= 2
+        ? textChunks.slice(0, 4)
+        : [fullNormalizedInput, fullNormalizedInput];
+
+    const chunkTasks = effectiveChunks.map((chunk, idx) => () => {
+      if (textChunks.length === 1) {
+        // Nếu văn bản ngắn-vừa (1 chunk), tách 2 mẻ chuyên biệt song song: Mẻ 1 chuyên Trắc nghiệm sâu (16 câu), Mẻ 2 chuyên Điền từ + Dịch câu (12 + 5 câu)
+        const countInstruction =
+          idx === 0
+            ? `🎯 MẺ 1 — KHAI THÁC TỐI ĐA TRẮC NGHIỆM: Hãy tạo ĐẦY ĐỦ 16–20 câu trắc nghiệm (quizQuestions) bao phủ toàn bộ từ vựng, collocation và cấu trúc ngữ pháp trong tài liệu. Để clozeQuestions: [] và translationChallenges: [].`
+            : `🎯 MẺ 2 — KHAI THÁC TỐI ĐA ĐIỀN TỪ & DỊCH THUẬT: Hãy tạo 10–12 câu điền từ (clozeQuestions, dùng _____) và 4–6 câu dịch thuật (translationChallenges) sát với tài liệu. Để quizQuestions: [].`;
+        return runSingleExamGenerationCall({
+          chunkText: chunk,
+          isExactExtraction: false,
+          countInstruction,
+        });
+      }
+
+      return runSingleExamGenerationCall({
+        chunkText: chunk,
+        isExactExtraction: false,
+        countInstruction: `🎯 KHAI THÁC TỐI ĐA PHẦN ${idx + 1}/${
+          effectiveChunks.length
+        } CỦA TÀI LIỆU: Hãy tạo 12–15 câu hỏi chất lượng cao bám sát phần văn bản này, gồm: 8–10 quizQuestions, 3–4 clozeQuestions (dùng _____), và 1–2 translationChallenges.`,
+      });
+    });
+
+    const results = await runWithConcurrencyLimit(chunkTasks, 3);
+    const seenQuestions = new Set<string>();
+    const dedupedQuiz = results
+      .flatMap((r) => r.quizQuestions)
+      .filter((q) => {
+        const key = q.question.toLowerCase();
+        if (seenQuestions.has(key)) return false;
+        seenQuestions.add(key);
+        return true;
+      })
+      .map((q, i) => ({ ...q, id: `q-${i + 1}` }));
+
+    const seenCloze = new Set<string>();
+    const dedupedCloze = results
+      .flatMap((r) => r.clozeQuestions)
+      .filter((c) => {
+        const key = c.sentenceWithBlank.toLowerCase();
+        if (seenCloze.has(key)) return false;
+        seenCloze.add(key);
+        return true;
+      })
+      .map((c, i) => ({ ...c, id: `c-${i + 1}` }));
+
+    const dedupedTrans = results
+      .flatMap((r) => r.translationChallenges)
+      .map((t, i) => ({ ...t, id: `t-${i + 1}` }));
+
+    return {
+      examTitle:
+        results.find((r) => r.examTitle)?.examTitle ||
+        `Đề Kiểm Tra Toàn Diện: ${params.scopeTitle}`,
+      quizQuestions: dedupedQuiz,
+      clozeQuestions: dedupedCloze,
+      translationChallenges: dedupedTrans,
+    };
+  }
+
+  // Người dùng chọn con số cụ thể (10, 20, 30, 40, 50) trên văn bản lý thuyết
+  const total = Math.max(
+    5,
+    Math.min(60, Number(params.targetQuestionCount) || 20)
+  );
+  const subBatchCount = Math.ceil(total / 15);
+  const subTasks = Array.from({ length: subBatchCount }, (_, bIdx) => () => {
+    const batchTarget =
+      bIdx === subBatchCount - 1
+        ? total - Math.floor(total / subBatchCount) * bIdx
+        : Math.floor(total / subBatchCount);
+    const quizCount = Math.max(3, Math.round(batchTarget * 0.6));
+    const clozeCount = Math.max(1, Math.round(batchTarget * 0.25));
+    const transCount = Math.max(0, batchTarget - quizCount - clozeCount);
+    const chunk = textChunks[bIdx % textChunks.length];
+
+    return runSingleExamGenerationCall({
+      chunkText: chunk,
+      isExactExtraction: false,
+      countInstruction: `🎯 SỐ LƯỢNG CÂU HỎI MỤC TIÊU CHO PHẦN NÀY: ĐÚNG ${batchTarget} CÂU TỔNG CỘNG (trừ khi yêu cầu tùy chỉnh chỉ định loại câu khác):
+  1. quizQuestions (${quizCount} câu trắc nghiệm)
+  2. clozeQuestions (${clozeCount} câu điền từ dùng _____)
+  3. translationChallenges (${transCount} câu dịch thuật)`,
+    });
   });
 
-  if (!response.text) {
-    throw new Error("Không thể tạo đề thi mới.");
-  }
-
-  const parsedExam = JSON.parse(response.text);
-  if (Array.isArray(parsedExam?.quizQuestions)) {
-    parsedExam.quizQuestions = parsedExam.quizQuestions.filter((q: any) => {
-      if (isPassageDependentQuestion(String(q?.question || ""))) return false;
-      if (!Array.isArray(q?.options) || q.options.length < 2) return false;
-      const idx = Number(q?.correctIndex);
-      if (!Number.isInteger(idx) || idx < 0 || idx >= q.options.length) return false;
-      // Ensure options are distinct non-empty strings
-      const normalized = q.options.map((o: any) => String(o ?? "").trim().toLowerCase());
-      if (normalized.some((o: string) => !o)) return false;
-      if (new Set(normalized).size !== normalized.length) return false;
-      return true;
-    });
-  }
-  if (Array.isArray(parsedExam?.clozeQuestions)) {
-    parsedExam.clozeQuestions = parsedExam.clozeQuestions.filter(
-      (c: any) =>
-        !isPassageDependentQuestion(String(c?.sentenceWithBlank || "")) &&
-        String(c?.answer || "").trim().length > 0
-    );
-  }
-  return parsedExam;
+  const subResults = await runWithConcurrencyLimit(subTasks, 3);
+  return {
+    examTitle:
+      subResults.find((r) => r.examTitle)?.examTitle ||
+      `Đề Kiểm Tra: ${params.scopeTitle}`,
+    quizQuestions: subResults
+      .flatMap((r) => r.quizQuestions)
+      .map((q, i) => ({ ...q, id: `q-${i + 1}` })),
+    clozeQuestions: subResults
+      .flatMap((r) => r.clozeQuestions)
+      .map((c, i) => ({ ...c, id: `c-${i + 1}` })),
+    translationChallenges: subResults
+      .flatMap((r) => r.translationChallenges)
+      .map((t, i) => ({ ...t, id: `t-${i + 1}` })),
+  };
 }
 
 const FULL_VOCAB_SCHEMA: Schema = {
