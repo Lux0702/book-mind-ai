@@ -18,6 +18,8 @@ import {
   Cloud,
   RefreshCw,
   ArrowUpRight,
+  Headphones,
+  Mic,
 } from "lucide-react";
 import {
   Course,
@@ -507,17 +509,22 @@ export default function AttendanceDashboard({
                   className="flex items-start sm:items-center gap-3 rounded-xl border-2 border-[#3A3832] bg-[#141413] p-3 sm:p-3.5 text-xs"
                 >
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#F5EFE6] text-[#141413] ${act.type === "vocab_review"
-                      ? "bg-[#C8B6FF]"
-                      : act.type === "check_in"
-                        ? "bg-[#F3C969]"
-                        : "bg-[#A7D7A9]"
-                      }`}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#F5EFE6] text-[#141413] ${
+                      act.type === "vocab_review" || act.type === "shadowing_practice"
+                        ? "bg-[#C8B6FF]"
+                        : act.type === "check_in"
+                          ? "bg-[#F3C969]"
+                          : "bg-[#A7D7A9]"
+                    }`}
                   >
                     {act.type === "vocab_review" ? (
                       <Sparkles className="h-3.5 w-3.5" />
                     ) : act.type === "check_in" ? (
                       <Flame className="h-3.5 w-3.5" />
+                    ) : act.type === "dictation_practice" ? (
+                      <Headphones className="h-3.5 w-3.5" />
+                    ) : act.type === "shadowing_practice" ? (
+                      <Mic className="h-3.5 w-3.5" />
                     ) : (
                       <BookOpen className="h-3.5 w-3.5" />
                     )}

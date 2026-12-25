@@ -5,6 +5,10 @@ import {
   PronunciationEvaluation,
   VocabularyItem,
   TopicVocabGeneratedPractice,
+  CEFRLevel,
+  SupportedStudyLanguage,
+  PracticeScriptBundle,
+  SentenceEvaluationResult,
 } from "@/types/course";
 import { verifyVirtualApiKey } from "@/lib/quotaManager";
 import {
@@ -3479,6 +3483,181 @@ ${vocabSummary}
       ? parsed.listeningExercises
       : [],
     wordFillExercises,
+  };
+}
+
+const PRACTICE_SCRIPT_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    scenario: { type: Type.STRING },
+    items: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          text: { type: Type.STRING },
+          translation: { type: Type.STRING },
+          ipaOrPhonetic: { type: Type.STRING },
+          speaker: { type: Type.STRING },
+          focusWord: { type: Type.STRING },
+        },
+        required: ["text", "translation"],
+      },
+    },
+  },
+  required: ["title", "scenario", "items"],
+};
+
+export async function generatePracticeScriptWithAI(params: {
+  topic: string;
+  level: CEFRLevel;
+  language: SupportedStudyLanguage;
+  mode: "dialogue" | "monologue";
+  sentenceCount?: number;
+  apiKey?: string;
+  masterApiKey?: string;
+  model?: string;
+}): Promise<PracticeScriptBundle> {
+  const ai = getClient(params.apiKey, params.masterApiKey);
+  const modelName = params.model || "gemini-2.5-flash";
+  const count = Math.max(5, Math.min(10, params.sentenceCount || 7));
+
+  const modeDesc =
+    params.mode === "dialogue"
+      ? "một đoạn hội thoại tự nhiên giữa 2 người (ví dụ: Alex & Maya, hoặc nhân vật phù hợp ngôn ngữ)"
+      : "một bài nói / độc thoại ngắn mạch lạc theo từng câu";
+
+  const phoneticGuide =
+    params.language === "Chinese"
+      ? "Pinyin có dấu thanh điệu"
+      : params.language === "Japanese"
+      ? "Romaji hoặc Hiragana đọc chuẩn"
+      : params.language === "Korean"
+      ? "Romanization chuẩn"
+      : "IPA ngắn gọn cho từ khóa chính (nếu cần)";
+
+  const prompt = `Bạn là Chuyên gia Thiết kế Bài Luyện Nghe Chép Chính Tả (Dictation) & Shadowing Đa Ngôn Ngữ.
+Hãy tạo ${modeDesc} bằng ngôn ngữ: ${params.language}, trình độ CEFR ${params.level}, chủ đề: "${params.topic}".
+
+YÊU CẦU CHẶT CHẼ:
+- Gồm đúng ${count} câu ngắn gọn, tự nhiên như người bản xứ nói ngoài đời thực (mỗi câu 6–18 từ tiếng Anh/Hàn hoặc 10–28 ký tự tiếng Trung/Nhật để người học dễ nghe chép và nhại lại).
+- Mỗi mục trong mảng "items" gồm:
+  + "text": Câu gốc hoàn chỉnh bằng ${params.language} (KHÔNG lẫn phiên âm hay ngoặc dịch vào trong text).
+  + "translation": Bản dịch tiếng Việt tự nhiên, sát nghĩa.
+  + "ipaOrPhonetic": ${phoneticGuide}.
+  + "speaker": Tên người nói (chỉ điền nếu là hội thoại, ngược lại để chuỗi rỗng).
+  + "focusWord": 1 từ hoặc cụm từ hay nhất trong câu đó.
+- "title": Tiêu đề bài luyện ngắn gọn (tiếng Việt + tên chủ đề).
+- "scenario": 1 câu mô tả bối cảnh tình huống bằng tiếng Việt.`;
+
+  const response = await ai.models.generateContent({
+    model: modelName,
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: PRACTICE_SCRIPT_SCHEMA,
+      temperature: 0.55,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  });
+
+  if (!response.text) {
+    throw new Error("Không nhận được bài luyện nghe từ AI.");
+  }
+
+  const parsed = JSON.parse(response.text);
+  const now = new Date().toISOString();
+  const bundleId = `ai_script_${Date.now()}`;
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+
+  return {
+    id: bundleId,
+    title: String(parsed.title || `Luyện nghe: ${params.topic}`).trim(),
+    topic: params.topic,
+    scenario: String(parsed.scenario || "").trim(),
+    level: params.level,
+    language: params.language,
+    mode: params.mode,
+    items: rawItems
+      .filter((it: any) => it && typeof it.text === "string" && it.text.trim())
+      .map((it: any, idx: number) => ({
+        id: `${bundleId}_${idx + 1}`,
+        text: String(it.text).trim(),
+        translation: String(it.translation || "").trim(),
+        ipaOrPhonetic: it.ipaOrPhonetic ? String(it.ipaOrPhonetic).trim() : undefined,
+        speaker: it.speaker ? String(it.speaker).trim() : undefined,
+        focusWord: it.focusWord ? String(it.focusWord).trim() : undefined,
+        source: "ai_dialogue" as const,
+      })),
+    createdAt: now,
+  };
+}
+
+const SENTENCE_EVAL_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    score: { type: Type.INTEGER },
+    isWordUsedCorrectly: { type: Type.BOOLEAN },
+    grammarFeedback: { type: Type.STRING },
+    naturalSuggestion: { type: Type.STRING },
+    vietnameseExplanation: { type: Type.STRING },
+  },
+  required: [
+    "score",
+    "isWordUsedCorrectly",
+    "grammarFeedback",
+    "naturalSuggestion",
+    "vietnameseExplanation",
+  ],
+};
+
+export async function evaluateVocabSentenceWithAI(params: {
+  word: string;
+  meaning: string;
+  userSentence: string;
+  targetLanguage?: string;
+  apiKey?: string;
+  masterApiKey?: string;
+  model?: string;
+}): Promise<SentenceEvaluationResult> {
+  const ai = getClient(params.apiKey, params.masterApiKey);
+  const modelName = params.model || "gemini-2.5-flash";
+
+  const prompt = `Bạn là Gia sư Ngôn ngữ chuyên sửa câu đặt từ vựng (Active Recall Sentence Coach).
+Ngôn ngữ mục tiêu: ${params.targetLanguage || "English"}.
+Từ vựng cần dùng: "${params.word}" (Nghĩa tiếng Việt: "${params.meaning}").
+Câu do học viên tự đặt: "${params.userSentence}".
+
+Hãy chấm công tâm và phản hồi ngắn gọn, dễ hiểu bằng tiếng Việt:
+- "score": điểm từ 0 đến 100.
+- "isWordUsedCorrectly": true nếu học viên dùng đúng nghĩa & đúng ngữ cảnh của từ "${params.word}" (chấp nhận biến thể chia thì/số nhiều hợp lệ).
+- "grammarFeedback": 1–2 câu nhận xét lỗi ngữ pháp/collocation (hoặc khen nếu đã chuẩn).
+- "naturalSuggestion": 1 câu viết lại tự nhiên như người bản xứ bằng ${params.targetLanguage || "English"} vẫn giữ từ "${params.word}".
+- "vietnameseExplanation": giải thích ngắn vì sao câu gợi ý tự nhiên hơn.`;
+
+  const response = await ai.models.generateContent({
+    model: modelName,
+    contents: prompt,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: SENTENCE_EVAL_SCHEMA,
+      temperature: 0.25,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  });
+
+  if (!response.text) {
+    throw new Error("Không nhận được phản hồi chấm câu từ AI.");
+  }
+
+  const parsed = JSON.parse(response.text);
+  return {
+    score: Math.max(0, Math.min(100, Number(parsed.score) || 0)),
+    isWordUsedCorrectly: Boolean(parsed.isWordUsedCorrectly),
+    grammarFeedback: String(parsed.grammarFeedback || "").trim(),
+    naturalSuggestion: String(parsed.naturalSuggestion || "").trim(),
+    vietnameseExplanation: String(parsed.vietnameseExplanation || "").trim(),
   };
 }
 

@@ -133,6 +133,20 @@ export const AI_TASK_CREDITS: Record<string, AiTaskCreditConfig> = {
     costTier: "Trung bình",
     description: "Đọc file chủ đề, biên soạn từ vựng, IPA, đồng nghĩa, trái nghĩa và bộ bài tập ôn luyện đa kỹ năng",
   },
+  "/api/agent/generate-practice-script": {
+    endpoint: "/api/agent/generate-practice-script",
+    taskLabel: "AI Tạo Bài Hội Thoại / Luyện Nghe - Shadowing",
+    credits: 2,
+    costTier: "Trung bình",
+    description: "Sinh đoạn hội thoại hoặc bài nói 6–8 câu tự nhiên theo chủ đề & trình độ để luyện Dictation và Shadowing",
+  },
+  "/api/agent/evaluate-sentence": {
+    endpoint: "/api/agent/evaluate-sentence",
+    taskLabel: "AI Chấm Câu Đặt Từ Vựng (Active Recall)",
+    credits: 1,
+    costTier: "Thấp",
+    description: "Kiểm tra cách dùng từ vựng, ngữ pháp và gợi ý câu tự nhiên như người bản xứ",
+  },
 };
 
 export function getEndpointCreditInfo(endpoint: string): AiTaskCreditConfig {

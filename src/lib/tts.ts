@@ -170,10 +170,13 @@ export function stopAllSpeech(): void {
 function playBrowserOfflineFallback(
   text: string,
   lang: string,
-  sessionId: number
+  sessionId: number,
+  rateOverride?: number,
+  onEnd?: () => void
 ): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     emitTtsStatus(false, "");
+    onEnd?.();
     return;
   }
 
@@ -183,7 +186,9 @@ function playBrowserOfflineFallback(
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = lang;
-      utterance.rate = lang.startsWith("zh") || lang.startsWith("ja") ? 0.92 : 0.96;
+      utterance.rate =
+        rateOverride ??
+        (lang.startsWith("zh") || lang.startsWith("ja") ? 0.92 : 0.96);
 
       const voices = window.speechSynthesis.getVoices() || [];
       const prefix = lang.split("-")[0].toLowerCase();
@@ -213,12 +218,14 @@ function playBrowserOfflineFallback(
       utterance.onend = () => {
         if (sessionId === currentPlaySessionId) {
           emitTtsStatus(false, "");
+          onEnd?.();
         }
       };
 
       utterance.onerror = () => {
         if (sessionId === currentPlaySessionId) {
           emitTtsStatus(false, "");
+          onEnd?.();
         }
       };
 
@@ -321,5 +328,85 @@ export function speakSmart(
     }
   } catch {
     playBrowserOfflineFallback(cleaned, langCode, sessionId);
+  }
+}
+
+/**
+ * Phiên bản phát âm có kiểm soát tốc độ (rate) và callback khi đọc xong (onEnd),
+ * dùng cho DictationStudio và ShadowingStudio (tự động bật mic sau khi máy đọc xong).
+ */
+export function speakSmartWithCallback(
+  text: string,
+  options?: {
+    lang?: string;
+    rate?: number;
+    onEnd?: () => void;
+    onError?: () => void;
+  }
+): void {
+  if (typeof window === "undefined") return;
+
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) {
+    options?.onEnd?.();
+    return;
+  }
+
+  stopAllSpeech();
+
+  const sessionId = currentPlaySessionId;
+  const detectedLang = detectTextLang(cleaned);
+  const langCode =
+    options?.lang ||
+    (detectedLang === "en-US"
+      ? preferredEnglishVoiceAccent
+      : detectedLang === "zh-CN"
+      ? preferredChineseVoiceAccent
+      : detectedLang);
+  const rate =
+    typeof options?.rate === "number" && options.rate > 0
+      ? Math.max(0.5, Math.min(1.8, options.rate))
+      : preferredPlaybackRate;
+
+  try {
+    const audioUrl = `/api/tts?text=${encodeURIComponent(
+      cleaned.slice(0, 1800)
+    )}&lang=${encodeURIComponent(langCode)}`;
+
+    const audio = new Audio(audioUrl);
+    (audio as any).playsInline = true;
+    audio.preload = "auto";
+    audio.playbackRate = rate;
+    activeAudioElement = audio;
+
+    emitTtsStatus(true, cleaned);
+
+    audio.onended = () => {
+      if (sessionId === currentPlaySessionId) {
+        activeAudioElement = null;
+        emitTtsStatus(false, "");
+        options?.onEnd?.();
+      }
+    };
+
+    audio.onerror = () => {
+      if (sessionId === currentPlaySessionId) {
+        activeAudioElement = null;
+        playBrowserOfflineFallback(cleaned, langCode, sessionId, rate, options?.onEnd);
+      }
+    };
+
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise.catch(() => {
+        if (sessionId === currentPlaySessionId) {
+          activeAudioElement = null;
+          playBrowserOfflineFallback(cleaned, langCode, sessionId, rate, options?.onEnd);
+        }
+      });
+    }
+  } catch {
+    options?.onError?.();
+    playBrowserOfflineFallback(cleaned, langCode, sessionId, rate, options?.onEnd);
   }
 }

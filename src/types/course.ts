@@ -236,7 +236,14 @@ export interface StudyStreak {
 export interface LearningActivity {
   id: string;
   userId?: string;
-  type: "vocab_review" | "exam_completed" | "lesson_generated" | "translation_practice" | "check_in";
+  type:
+    | "vocab_review"
+    | "exam_completed"
+    | "lesson_generated"
+    | "translation_practice"
+    | "dictation_practice"
+    | "shadowing_practice"
+    | "check_in";
   title: string;
   details: string;
   timestamp: string;
@@ -342,4 +349,50 @@ export interface PronunciationEvaluation {
   completenessScore: number;
   generalFeedback: string;
   evaluatedAt: string;
+}
+
+export interface PracticeSentenceItem {
+  id: string;
+  text: string;
+  translation: string;
+  ipaOrPhonetic?: string;
+  speaker?: string;
+  focusWord?: string;
+  source: "chapter" | "vocab" | "ai_dialogue";
+}
+
+export interface PracticeScriptBundle {
+  id: string;
+  title: string;
+  topic: string;
+  scenario: string;
+  level: CEFRLevel;
+  language: SupportedStudyLanguage;
+  mode: "dialogue" | "monologue";
+  items: PracticeSentenceItem[];
+  createdAt: string;
+}
+
+export type DictationTokenStatus = "correct" | "wrong" | "missing" | "extra";
+
+export interface DictationTokenDiff {
+  status: DictationTokenStatus;
+  expected?: string;
+  actual?: string;
+}
+
+export interface DictationEvaluationResult {
+  accuracy: number; // 0 - 100
+  correctCount: number;
+  totalExpected: number;
+  tokens: DictationTokenDiff[];
+  isCjk: boolean;
+}
+
+export interface SentenceEvaluationResult {
+  score: number; // 0 - 100
+  isWordUsedCorrectly: boolean;
+  grammarFeedback: string;
+  naturalSuggestion: string;
+  vietnameseExplanation: string;
 }
